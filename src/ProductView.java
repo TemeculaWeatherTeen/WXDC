@@ -3,6 +3,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
+import java.awt.event.ActionListener;
 import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -32,7 +33,8 @@ public class ProductView extends JPanel {
 
     public MapPanel map() { return map; }
 
-    private final GribProvider provider = new GribProvider();
+    private final GribProvider gribProvider = new GribProvider();
+    private final ScwrfProvider scwrfProvider = new ScwrfProvider();
 
     private static final int FRAME_BYTES = 8_500_000;
     private final int capacity = (int) Math.max(40, Math.min(320, Runtime.getRuntime().maxMemory() / 3 / FRAME_BYTES));
@@ -57,6 +59,7 @@ public class ProductView extends JPanel {
     private JComboBox<Integer> yearBox, monthBox, dayBox;
     private JCheckBox historicalBox;
     private JButton loadDateButton, latestButton, downloadButton;
+    private JPanel datePanel;
 
     private static final int SAT_FRAME_BYTES = 12_000_000;
     private static final SatelliteProvider.Sector SAT_SECTOR =
@@ -77,6 +80,7 @@ public class ProductView extends JPanel {
     private FrameLoader satLoader;
     private int satGeneration;
     private LocalDateTime lastRefresh = LocalDateTime.MIN;
+    private LocalDateTime lastModelRefresh = LocalDateTime.MIN;
     private JComboBox<String> siteBox, tileProductBox;
 
     private static final String[][] SATELLITES = {
@@ -97,6 +101,7 @@ public class ProductView extends JPanel {
             case MODELS: buildModels(); break;
             default: buildSatellite(); break;
         }
+        startRefreshTimer();
         sidebar.add(Box.createVerticalGlue());
 
         addHierarchyListener(e -> {
@@ -105,7 +110,7 @@ public class ProductView extends JPanel {
             }
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()
                     && mode != Mode.MODELS
-                    && Duration.between(lastRefresh, LocalDateTime.now(ZoneOffset.UTC)).toMinutes() >= 5) {
+                    && Duration.between(lastRefresh, LocalDateTime.now(ZoneOffset.UTC)).toMinutes() >= 1) {
                 refreshSatellite();
             }
         });
@@ -121,7 +126,11 @@ public class ProductView extends JPanel {
         sidebar.add(modelBox);
         sidebar.add(Ui.gap(14));
 
-        sidebar.add(Ui.label("RUN DATE"));
+        datePanel = new JPanel();
+        datePanel.setOpaque(false);
+        datePanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        datePanel.setLayout(new BoxLayout(datePanel, BoxLayout.Y_AXIS));
+        datePanel.add(Ui.label("RUN DATE"));
         int curYear = java.time.Year.now().getValue();
         yearBox = new JComboBox<>();
         monthBox = new JComboBox<>();
@@ -132,15 +141,18 @@ public class ProductView extends JPanel {
         monthBox.setSelectedItem(selectedDate.getMonthValue());
         for (int d = 1; d <= 31; d++) dayBox.addItem(d);
         dayBox.setSelectedItem(selectedDate.getDayOfMonth());
+        yearBox.setEnabled(false);
+        monthBox.setEnabled(false);
+        dayBox.setEnabled(false);
         yearBox.setPreferredSize(new Dimension(72, 22));
         monthBox.setPreferredSize(new Dimension(52, 22));
         dayBox.setPreferredSize(new Dimension(52, 22));
-        JPanel datePanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 3, 0));
-        datePanel.setOpaque(false);
-        datePanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        datePanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
-        datePanel.add(yearBox); datePanel.add(monthBox); datePanel.add(dayBox);
-        sidebar.add(datePanel);
+        JPanel dateRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 3, 0));
+        dateRow.setOpaque(false);
+        dateRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+        dateRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
+        dateRow.add(yearBox); dateRow.add(monthBox); dateRow.add(dayBox);
+        datePanel.add(dateRow);
 
         historicalBox = new JCheckBox("Historical mode");
         historicalBox.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -157,7 +169,7 @@ public class ProductView extends JPanel {
             rebuildRuns();
             rebuildFrames(playback.getFrame());
         });
-        sidebar.add(historicalBox);
+        datePanel.add(historicalBox);
 
         JPanel dateButtons = new JPanel(new GridLayout(1, 2, 4, 0));
         dateButtons.setOpaque(false);
@@ -170,12 +182,13 @@ public class ProductView extends JPanel {
             button.setFont(Ui.FONT_SMALL);
             dateButtons.add(button);
         }
-        sidebar.add(dateButtons);
+        datePanel.add(dateButtons);
 
         downloadButton = Ui.button("Download file");
         sidebar.add(downloadButton);
         sidebar.add(Ui.gap(14));
 
+        sidebar.add(datePanel);
         sidebar.add(Ui.label("MODEL RUN"));
         runBox = new JComboBox<>();
         Ui.style(runBox);
@@ -217,9 +230,20 @@ public class ProductView extends JPanel {
             if (updating) return;
             spec = Models.SPECS[modelBox.getSelectedIndex()];
             modelErrors.clear();
+            boolean scwrf = spec.name.equals("SCWRF");
+            datePanel.setVisible(!scwrf);
+            latestButton.setText(scwrf ? "Refresh runs" : "Latest");
             rebuildRuns();
-            rebuildProducts();
-            rebuildFrames(0);
+        });
+        latestButton.addActionListener(e -> {
+            if (spec.name.equals("SCWRF")) {
+                rebuildRuns();
+            } else {
+                selectedDate = LocalDate.now(ZoneOffset.UTC);
+                recentRuns = true;
+                syncDateCombos();
+            }
+            rebuildFrames(playback.getFrame());
         });
         loadDateButton.addActionListener(e -> {
             LocalDate date = selectedDateFromCombos();
@@ -229,19 +253,12 @@ public class ProductView extends JPanel {
             rebuildRuns();
             rebuildFrames(playback.getFrame());
         });
-        latestButton.addActionListener(e -> {
-            selectedDate = LocalDate.now(ZoneOffset.UTC);
-            recentRuns = true;
-            syncDateCombos();
-            rebuildRuns();
-            rebuildFrames(playback.getFrame());
-        });
         downloadButton.addActionListener(e -> {
             LocalDateTime run = currentRun();
             Models.Product product = currentProduct();
             if (run == null || product == null) return;
             try {
-                String path = provider.downloadRun(spec, run, playback.getFrame() * spec.hourStep, product);
+                String path = modelProvider(spec).downloadRun(spec, run, playback.getFrame() * spec.hourStep, product);
                 note.setText("<html>Downloaded " + path + "</html>");
             } catch (Exception ex) {
                 note.setText("<html>Download failed: " + ex.getMessage() + "</html>");
@@ -259,8 +276,6 @@ public class ProductView extends JPanel {
         playback.setOnPlay(() -> loader.moveTo(playback.getFrame()));
 
         rebuildRuns();
-        rebuildProducts();
-        rebuildFrames(0);
         Colormaps.addListener(this::onColormapsChanged);
     }
 
@@ -277,33 +292,72 @@ public class ProductView extends JPanel {
         updating = true;
         runs.clear();
         runBox.removeAllItems();
-
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).withMinute(0).withSecond(0).withNano(0);
-        if (recentRuns) {
-            LocalDateTime latest = now.minusHours(spec.lagHours);
-            while (latest.getHour() % spec.cycleStep != 0) latest = latest.minusHours(1);
-            for (int k = 0; k < 8; k++) {
-                LocalDateTime run = latest.minusHours((long) k * spec.cycleStep);
-                runs.add(run);
-                runBox.addItem(RUN_FMT.format(run));
-            }
+        if (spec.name.equals("SCWRF")) {
+            datePanel.setVisible(false);
+            runBox.addItem("Loading latest run...");
+            Thread t = new Thread(() -> {
+                LocalDateTime run = null;
+                try {
+                    run = ScwrfProvider.activeCycle();
+                } catch (Exception ex) {
+                    System.err.println("[SCWRF] activeCycle failed: " + ex);
+                    ex.printStackTrace();
+                }
+                LocalDateTime finalRun = run;
+                SwingUtilities.invokeLater(() -> {
+                    runs.clear();
+                    runBox.removeAllItems();
+                    if (finalRun == null) {
+                        note.setText("<html>Could not read SCWRF status. No runs available.</html>");
+                        runBox.addItem("No runs");
+                        updating = false;
+                        return;
+                    }
+                    runs.add(finalRun);
+                    runBox.addItem("Latest Run · " + RUN_FMT.format(finalRun));
+                    runBox.setSelectedIndex(0);
+                    note.setText(" ");
+                    rebuildProducts();
+                    rebuildFrames(0);
+                    updating = false;
+                });
+            });
+            t.setDaemon(true);
+            t.start();
         } else {
-            LocalDateTime limit = now.minusHours(spec.lagHours);
-            for (int h = 0; h < 24; h += spec.cycleStep) {
-                LocalDateTime run = selectedDate.atTime(h, 0);
-                if (run.isAfter(limit)) break;
-                runs.add(run);
-                runBox.addItem(RUN_FMT.format(run));
+            datePanel.setVisible(true);
+            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).withMinute(0).withSecond(0).withNano(0);
+            if (recentRuns) {
+                LocalDateTime latest = now.minusHours(spec.lagHours);
+                while (latest.getHour() % spec.cycleStep != 0) latest = latest.minusHours(1);
+                for (int k = 0; k < 8; k++) {
+                    LocalDateTime run = latest.minusHours((long) k * spec.cycleStep);
+                    runs.add(run);
+                    runBox.addItem(RUN_FMT.format(run));
+                }
+            } else {
+                LocalDateTime limit = now.minusHours(spec.lagHours);
+                for (int h = 0; h < 24; h += spec.cycleStep) {
+                    LocalDateTime run = selectedDate.atTime(h, 0);
+                    if (run.isAfter(limit)) break;
+                    runs.add(run);
+                    runBox.addItem(RUN_FMT.format(run));
+                }
             }
+            if (runs.isEmpty()) {
+                note.setText("<html>No runs are available for this date and model.</html>");
+                runBox.addItem("No runs");
+            } else {
+                runBox.setSelectedIndex(0);
+            }
+            rebuildingProductsAndFrames();
+            updating = false;
         }
+    }
 
-        if (runs.isEmpty()) {
-            note.setText("<html>No runs are available for this date and model.</html>");
-            runBox.addItem("No runs");
-        } else {
-            runBox.setSelectedIndex(0);
-        }
-        updating = false;
+    private void rebuildingProductsAndFrames() {
+        rebuildProducts();
+        rebuildFrames(playback.getFrame());
     }
 
     private void rebuildProducts() {
@@ -418,6 +472,10 @@ public class ProductView extends JPanel {
         return i >= 0 && i < runs.size() ? runs.get(i) : null;
     }
 
+    private Models.Provider modelProvider(Models.Spec s) {
+        return s.name.equals("SCWRF") ? scwrfProvider : gribProvider;
+    }
+
     private static String key(Models.Spec s, Models.Product p, LocalDateTime run, int hour) {
         return s.name + "|" + p.name + "|" + run + "|" + hour;
     }
@@ -468,7 +526,7 @@ public class ProductView extends JPanel {
     private void loadFrame(Models.Spec s, Models.Product pr, LocalDateTime run, int hour) {
         String key = key(s, pr, run, hour);
         try {
-            modelCache.put(key, provider.fetch(s, pr, run, hour, pct -> { }));
+            modelCache.put(key, modelProvider(s).fetch(s, pr, run, hour, pct -> { }));
         } catch (InterruptedException ex) {
             return;
         } catch (Exception ex) {
@@ -640,6 +698,30 @@ public class ProductView extends JPanel {
         sidebar.add(refresh);
         sidebar.add(Ui.gap(10));
         sidebar.add(note);
+    }
+
+    private void startRefreshTimer() {
+        javax.swing.Timer timer = new javax.swing.Timer(60_000, e -> {
+            if (!isShowing()) return;
+            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+            if (mode == Mode.MODELS) {
+                if (Duration.between(lastModelRefresh, now).toMinutes() >= 5) {
+                    lastModelRefresh = now;
+                    refreshModels();
+                }
+            } else if (Duration.between(lastRefresh, now).toMinutes() >= 1) {
+                refreshSatellite();
+            }
+        });
+        timer.setRepeats(true);
+        timer.start();
+    }
+
+    private void refreshModels() {
+        if (updating) return;
+        modelErrors.clear();
+        rebuildRuns();
+        rebuildFrames(playback.getFrame());
     }
 
     private static final class ProductListCellRenderer extends DefaultListCellRenderer {

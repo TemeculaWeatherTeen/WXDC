@@ -20,7 +20,8 @@ public final class Models {
 
     public static final Spec[] SPECS = {
             new Spec("HRRR", 1, 2, 18, 1, true),
-            new Spec("RRFS", 1, 3, 18, 1, true),
+            new Spec("RRFS", 3, 3, 18, 1, true),
+            new Spec("SCWRF", 1, 1, 48, 1, true),
             new Spec("GFS", 6, 5, 240, 3, false),
             new Spec("NAM 12km", 6, 5, 84, 1, true),
             new Spec("NAM 32km", 6, 5, 84, 1, true),
@@ -44,6 +45,7 @@ public final class Models {
             if (name.equals("HRRR")) return longRun ? 48 : 18;
             if (name.equals("RRFS")) return longRun ? 84 : 18;
             if (name.startsWith("NAM")) return 84;
+            if (name.equals("SCWRF")) return 48;
             return maxHour;
         }
     }
@@ -140,5 +142,6 @@ public final class Models {
     public interface Provider {
         BufferedImage fetch(Spec spec, Product product, LocalDateTime run, int hour,
                             DoubleConsumer progress) throws Exception;
+        String downloadRun(Spec spec, LocalDateTime run, int hour, Product product) throws Exception;
     }
 }

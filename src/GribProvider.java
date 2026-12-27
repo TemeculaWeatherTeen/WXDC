@@ -499,7 +499,7 @@ public class GribProvider implements Models.Provider {
         }
 
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(90)).header("User-Agent", "WXDC/1.0");
+                .timeout(Duration.ofSeconds(30)).header("User-Agent", "WXDC/1.0");
         boolean ranged = start > 0 || end >= 0;
         if (ranged) request.header("Range", "bytes=" + start + "-" + (end < 0 ? "" : end));
         for (int attempt = 1; ; attempt++) {
