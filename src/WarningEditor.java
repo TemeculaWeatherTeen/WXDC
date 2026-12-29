@@ -84,6 +84,7 @@ public class WarningEditor extends JPanel {
         draw.setToolTipText("Click four corners on the map to create the warning area.");
         undoPoint.setToolTipText("Remove the most recently placed polygon point.");
         clearPolygonButton.setToolTipText("Remove all polygon points.");
+        compactButton(draw); compactButton(undoPoint); compactButton(clearPolygonButton);
         polygonButtons.add(draw); polygonButtons.add(undoPoint); polygonButtons.add(clearPolygonButton);
         polygonMaker.add(polygonButtons,BorderLayout.CENTER);
         JPanel polygonInfo = new JPanel(new BorderLayout(6,0)); polygonInfo.setOpaque(false);
@@ -127,21 +128,31 @@ public class WarningEditor extends JPanel {
 
         addSection(editor,"Warning Actions");
         actionChecks.setOpaque(false); actionChecks.setLayout(new BoxLayout(actionChecks,BoxLayout.Y_AXIS));
-        for(String text:ACTIONS){ JCheckBox cb=new JCheckBox(text); cb.setOpaque(false); cb.setForeground(Ui.TEXT); cb.setAlignmentX(LEFT_ALIGNMENT); actionBoxes.add(cb); actionChecks.add(cb); }
+        for(String text:ACTIONS){
+            JCheckBox cb=new JCheckBox(text);
+            cb.setOpaque(false); cb.setForeground(Ui.TEXT); cb.setAlignmentX(LEFT_ALIGNMENT);
+            cb.setFont(cb.getFont().deriveFont(11f)); cb.setMargin(new Insets(1,2,1,2));
+            actionBoxes.add(cb); actionChecks.add(cb);
+        }
         editor.add(actionChecks);
 
         JPanel storm = new JPanel(new GridLayout(0,2,5,3)); storm.setOpaque(false);
         storm.add(new JLabel("Storm observation time (Pacific)")); storm.add(observationTime);
-        storm.add(new JLabel("Storm location / landmark")); storm.add(stormLocation);
-        storm.add(new JLabel("Movement direction")); storm.add(movementDirection);
-        storm.add(new JLabel("Movement speed (mph)")); storm.add(movementSpeed);
+        storm.add(new JLabel("Storm location / landmark")); stormLocation.setFont(stormLocation.getFont().deriveFont(11f)); storm.add(stormLocation);
+        storm.add(new JLabel("Movement direction")); movementDirection.setFont(movementDirection.getFont().deriveFont(11f)); storm.add(movementDirection);
+        storm.add(new JLabel("Movement speed (mph)")); movementSpeed.setFont(movementSpeed.getFont().deriveFont(11f)); storm.add(movementSpeed);
         addSection(editor,"Storm Details (warnings only)"); editor.add(storm);
 
         addSection(editor,"Description Preview");
         preview.setEditable(false); preview.setLineWrap(true); preview.setWrapStyleWord(true);
-        editor.add(new JScrollPane(preview));
+        preview.setFont(preview.getFont().deriveFont(11f));
+        JScrollPane previewScroll = new JScrollPane(preview);
+        previewScroll.setPreferredSize(new Dimension(300,130));
+        previewScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,130));
+        editor.add(previewScroll);
         JPanel buttons=new JPanel(new FlowLayout(FlowLayout.RIGHT)); buttons.setOpaque(false);
         JButton cancel=new JButton("Cancel"), send=new JButton("Send Warning");
+        compactButton(cancel); compactButton(send);
         buttons.add(cancel); buttons.add(send); editor.add(buttons);
 
         JPanel mapPanel=new JPanel(new BorderLayout(4,4)); mapPanel.setOpaque(false);
@@ -208,8 +219,14 @@ public class WarningEditor extends JPanel {
     private static JPanel cardPanel(){JPanel p=new JPanel();p.setOpaque(false);p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));return p;}
     private static void addSection(JPanel p,String name){JLabel l=new JLabel(name);l.setForeground(Ui.TEXT);l.setFont(l.getFont().deriveFont(Font.BOLD,11f));l.setAlignmentX(LEFT_ALIGNMENT);p.add(Box.createVerticalStrut(6));p.add(l);}
     private static void addControl(JPanel p,JComponent c){c.setMaximumSize(new Dimension(Integer.MAX_VALUE,23));c.setFont(c.getFont().deriveFont(11f));p.add(c);}
+    private static void compactButton(JButton button){
+        button.setFont(button.getFont().deriveFont(11f));
+        button.setMargin(new Insets(3,6,3,6));
+        button.setFocusable(false);
+    }
     private void addCardSection(JPanel editor,JPanel cards,String label,String[] choices,CardKind kind){
-        JButton add=new JButton(label);add.setAlignmentX(LEFT_ALIGNMENT);add.addActionListener(e->showAddDialog(choices,kind));
+        JButton add=new JButton(label);compactButton(add);add.setAlignmentX(LEFT_ALIGNMENT);
+        add.addActionListener(e->showAddDialog(choices,kind));
         editor.add(add);editor.add(cards);
     }
     private void filterEvents(){
