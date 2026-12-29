@@ -1282,7 +1282,9 @@ public class MapPanel extends JPanel {
             values.add((float) nx(point[1]));
             values.add((float) ny(point[0]));
         }
-        if (authoringPolygon.size() >= 3) {
+        // While drawing, show only the edges the user has placed:
+        // point 1 -> 2 -> 3 -> 4. Close the ring only after point 4.
+        if (authoringPolygon.size() == 4) {
             double[] first = authoringPolygon.get(0);
             values.add((float) nx(first[1]));
             values.add((float) ny(first[0]));
