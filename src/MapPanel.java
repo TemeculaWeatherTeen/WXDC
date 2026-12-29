@@ -297,6 +297,20 @@ public class MapPanel extends JPanel {
         repaint();
     }
 
+    /** Shows the same imagery as another map (radar, model or satellite). The view is not touched. */
+    public void copyImageryFrom(MapPanel source) {
+        radar = source.radar;
+        overlayImage = source.overlayImage;
+        overlayBand = source.overlayBand;
+        west = source.west; south = source.south; east = source.east; north = source.north;
+        imageOpacity = source.imageOpacity;
+        legend = source.legend;
+        caption = source.caption;
+        smooth.setSelected(source.isSmoothing());
+        showSmooth();
+        repaint();
+    }
+
     public void setViewListener(Consumer<double[]> l) { viewListener = l; }
 
     /** Receives one latitude/longitude pair for a completed map click; null disables it. */
@@ -829,7 +843,7 @@ public class MapPanel extends JPanel {
     }
 
     static List<BleedOp> goesBleed(double x0, double y0, double x1, double y1,
-                                  double vx0, double vy0, double vx1, double vy1) {
+                                   double vx0, double vy0, double vx1, double vy1) {
         List<BleedOp> ops = new ArrayList<>();
         if (x0 <= vx0 && x1 >= vx1 && y0 <= vy0 && y1 >= vy1) {
             ops.add(new BleedOp(x0, y0, x1, y1, 0, 0, 1, 1));
@@ -918,10 +932,10 @@ public class MapPanel extends JPanel {
         boolean blend = smooth.isSelected();
         String view = cx + "," + cy + "," + zoom + "," + w + "x" + h + "," + dpi + "," + blend + ","
                 + (palette == null ? "default" : "custom");
-            if (!view.equals(radarView)) {
-                radarView = view;
-                radarWidth = w;
-                radarHeight = h;
+        if (!view.equals(radarView)) {
+            radarView = view;
+            radarWidth = w;
+            radarHeight = h;
             radarX = deviceX(w, dpi);
             radarY = deviceY(h, dpi);
             radarScale = scale() * dpi;
@@ -1078,13 +1092,13 @@ public class MapPanel extends JPanel {
                 g.setColor(Warnings.outlineColor());
                 g.setStroke(dashed
                         ? new BasicStroke((float) ((Warnings.outlineWidth() + 2.4) * dpi), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
-                                (float) (1.6 * dpi), dash, 0f)
+                        (float) (1.6 * dpi), dash, 0f)
                         : new BasicStroke((float) ((Warnings.outlineWidth() + 2.4) * dpi)));
                 g.draw(path);
                 g.setColor(alert.category.stroke());
                 g.setStroke(dashed
                         ? new BasicStroke((float) (Warnings.outlineWidth() * dpi), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
-                                (float) (1.6 * dpi), dash, 0f)
+                        (float) (1.6 * dpi), dash, 0f)
                         : new BasicStroke((float) (Warnings.outlineWidth() * dpi)));
                 g.draw(path);
             }

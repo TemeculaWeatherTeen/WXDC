@@ -3,6 +3,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 /** Sends warning records to the private localhost publisher. No GitHub token is stored in WXDC. */
@@ -14,11 +16,19 @@ final class WarningPublisherClient {
 
     private WarningPublisherClient() {}
 
-    static String publish(String json) throws IOException, InterruptedException {
-        String key = System.getenv("TWS_LOCAL_API_KEY");
-        if (key == null || key.isBlank()) {
-            throw new IOException("TWS_LOCAL_API_KEY environment variable is missing.");
+    /** The launcher's key file comes first; TWS_LOCAL_API_KEY is the fallback. */
+    private static String localKey() throws IOException {
+        Path file = Path.of(System.getProperty("user.home"), ".wxdc", "publisher.key");
+        String key = Files.exists(file) ? Files.readString(file).trim() : "";
+        if (key.isEmpty()) key = System.getenv().getOrDefault("TWS_LOCAL_API_KEY", "").trim();
+        if (key.isEmpty()) {
+            throw new IOException("No publisher key found. Run Start-Publisher.bat once, then send again.");
         }
+        return key;
+    }
+
+    static String publish(String json) throws IOException, InterruptedException {
+        String key = localKey();
         HttpRequest request = HttpRequest.newBuilder(ENDPOINT)
                 .timeout(Duration.ofSeconds(45))
                 .header("Content-Type", "application/json; charset=utf-8")

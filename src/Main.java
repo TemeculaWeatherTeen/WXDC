@@ -35,7 +35,26 @@ public class Main {
         tabs.addTab("Radar", radar);
         tabs.addTab("History Archive", new HistoryArchiveView());
         tabs.addTab("Satellite", satellite);
-        tabs.addTab("Warnings", new WarningEditor(radar));
+        WarningEditor warningEditor = new WarningEditor();
+        tabs.addTab("Warnings", warningEditor);
+
+        // The warning map follows whichever of Models, Radar or Satellite was opened last.
+        int[] lastMapTab = {2};
+        boolean[] moveView = {true};
+        tabs.addChangeListener(e -> {
+            if (activeMap(tabs, radar, models, satellite) != null) {
+                lastMapTab[0] = tabs.getSelectedIndex();
+                moveView[0] = true;
+            } else if (tabs.getSelectedComponent() == warningEditor) {
+                MapPanel source = switch (lastMapTab[0]) {
+                    case 1 -> models.map();
+                    case 4 -> satellite.map();
+                    default -> radar.map();
+                };
+                warningEditor.follow(source, tabs.getTitleAt(lastMapTab[0]), moveView[0]);
+                moveView[0] = false;
+            }
+        });
         tabs.addTab("Logger", new LoggerView());
         tabs.addTab("Settings", new SettingsView(frame));
 
@@ -49,7 +68,7 @@ public class Main {
     }
 
     private static JMenuBar menuBar(JFrame frame, JTabbedPane tabs, RadarView radar,
-                                   ProductView models, SatelliteView satellite) {
+                                    ProductView models, SatelliteView satellite) {
         JMenuBar bar = new JMenuBar();
 
         JMenu file = new JMenu("File");
@@ -145,7 +164,7 @@ public class Main {
     }
 
     private static MapPanel activeMap(JTabbedPane tabs, RadarView radar,
-                                     ProductView models, SatelliteView satellite) {
+                                      ProductView models, SatelliteView satellite) {
         return switch (tabs.getSelectedIndex()) {
             case 1 -> models.map();
             case 2 -> radar.map();
@@ -155,7 +174,7 @@ public class Main {
     }
 
     private static void saveImage(JFrame frame, JTabbedPane tabs, RadarView radar,
-                                 ProductView models, SatelliteView satellite, boolean entireWindow) {
+                                  ProductView models, SatelliteView satellite, boolean entireWindow) {
         MapPanel map = activeMap(tabs, radar, models, satellite);
         if (!entireWindow && map == null) {
             JOptionPane.showMessageDialog(frame, "Open a map tab before saving the radar image.",

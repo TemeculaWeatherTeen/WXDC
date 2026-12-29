@@ -10,25 +10,25 @@ import java.util.List;
 public class WarningEditor extends JPanel {
     private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
     private static final String[] EVENTS = {
-        "Severe Thunderstorm Warning","Winter Storm Warning","Tornado Warning","Special Marine Warning",
-        "Dust Storm Warning","High Wind Warning","Snow Squall Warning","Blizzard Warning",
-        "Flash Flood Warning","Special Weather Statement","Blowing Dust Advisory","Wind Advisory",
-        "High Wind Watch","Tornado Watch","Severe Thunderstorm Watch","Flood Watch","Blizzard Watch"
+            "Severe Thunderstorm Warning","Winter Storm Warning","Tornado Warning","Special Marine Warning",
+            "Dust Storm Warning","High Wind Warning","Snow Squall Warning","Blizzard Warning",
+            "Flash Flood Warning","Special Weather Statement","Blowing Dust Advisory","Wind Advisory",
+            "High Wind Watch","Tornado Watch","Severe Thunderstorm Watch","Flood Watch","Blizzard Watch"
     };
     private static final String[] THREATS = {"None","Minor","Moderate","Severe","Extreme","Devastating","Catastrophic","Life-threatening"};
     private static final String[] HAZARDS = {"Wind Gusts of XX MPH","Hail up to XX inches in diameter","Possible tornado","Custom Message"};
     private static final String[] SOURCES = {"Radar indicated","Trained weather spotters","Law enforcement","Emergency management reported","Storm chasers reported","Webcam reported","Custom message"};
     private static final String[] IMPACTS = {"Roofs","Siding","Windows","Vehicles","Trees","Power lines","Custom message"};
     private static final String[] ACTIONS = {
-        "For your protection move to an interior room on the lowest floor of a sturdy building, away from windows.",
-        "If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris.",
-        "Torrential rainfall may cause localized flash flooding. Do not drive your vehicle through flooded roadways.",
-        "People are urged to secure loose objects that could be blown around or damaged by the wind.",
-        "You should monitor later forecasts and be alert for possible Flood Warnings. Those living in areas prone to flooding should be prepared to take action and move to higher ground should flooding develop.",
-        "You should monitor later forecasts and be alert for possible Severe Thunderstorm Warnings."
+            "For your protection move to an interior room on the lowest floor of a sturdy building, away from windows.",
+            "If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris.",
+            "Torrential rainfall may cause localized flash flooding. Do not drive your vehicle through flooded roadways.",
+            "People are urged to secure loose objects that could be blown around or damaged by the wind.",
+            "You should monitor later forecasts and be alert for possible Flood Warnings. Those living in areas prone to flooding should be prepared to take action and move to higher ground should flooding develop.",
+            "You should monitor later forecasts and be alert for possible Severe Thunderstorm Warnings."
     };
 
-    private final RadarView radar;
+    private MapPanel source;
     private final MapPanel map = new MapPanel();
     private final List<double[]> polygon = new ArrayList<>();
     private final DefaultListModel<String> vertexModel = new DefaultListModel<>();
@@ -36,49 +36,53 @@ public class WarningEditor extends JPanel {
     private final JList<String> eventList = new JList<>(eventModel);
     private final JComboBox<String> threat = new JComboBox<>(THREATS);
     private final JTextField search = new JTextField();
-    private final JSpinner start = dateSpinner(new Date(System.currentTimeMillis()+60_000));
-    private final JSpinner end = dateSpinner(new Date(System.currentTimeMillis()+3_600_000));
+    // Short checkbox labels, in the same order as ACTIONS. The full sentence is what gets sent.
+    private static final String[] ACTION_LABELS = {
+            "Move to an interior room", "Outdoors or driving: take shelter",
+            "Don't drive through flooded roads", "Secure loose objects",
+            "Watch for Flood Warnings", "Watch for Severe T-Storm Warnings"
+    };
+    private static final String FULL_TEXT = "wxdc.fullText";
+
+    private final DateTimePicker start = DateTimePicker.startingNow();
+    private final DateTimePicker end = new DateTimePicker(new Date(System.currentTimeMillis()+3_600_000));
     private final JPanel hazardCards = cardPanel(), sourceCards = cardPanel(), impactCards = cardPanel();
     private final JPanel actionChecks = new JPanel();
-    private final JTextArea preview = new JTextArea(8, 32);
-    private final JLabel status = new JLabel("Draw a four-point warning polygon to begin.");
-    private final JButton draw = new JButton("Draw 4-Point Polygon");
-    private final JButton undoPoint = new JButton("Undo Point");
-    private final JButton clearPolygonButton = new JButton("Clear Polygon");
+    private final JTextArea preview = new JTextArea(8, 20);
+    private final JTextArea status = new JTextArea("Draw a four-point warning polygon to begin.");
+    private final JButton draw = new JButton("Draw");
+    private final JButton undoPoint = new JButton("Undo");
+    private final JButton clearPolygonButton = new JButton("Clear");
     private final JLabel polygonCount = new JLabel("0 / 4 points");
     private boolean polygonDrawing = false;
     private final JTextField stormLocation = new JTextField(12);
     private final JTextField movementDirection = new JTextField("ENE", 6);
     private final JSpinner movementSpeed = new JSpinner(new SpinnerNumberModel(25,0,300,5));
-    private final JSpinner observationTime = dateSpinner(new Date());
+    private final DateTimePicker observationTime = new DateTimePicker(new Date());
     private final List<JCheckBox> actionBoxes = new ArrayList<>();
     private final List<String> hazards = new ArrayList<>(), sources = new ArrayList<>(), impacts = new ArrayList<>();
     private JLabel mapTitle;
 
-    public WarningEditor(RadarView radar) {
+    public WarningEditor() {
         super(new BorderLayout(6,6));
-        this.radar=radar;
         setBorder(new EmptyBorder(5,5,5,5));
         setBackground(Ui.BG);
-        JPanel editor = new JPanel();
+        JPanel editor = new WidthTrackingPanel();
         editor.setBackground(Ui.PANEL);
-        editor.setBorder(new EmptyBorder(8,8,8,8));
+        editor.setBorder(new EmptyBorder(6,8,8,8));
         editor.setLayout(new BoxLayout(editor,BoxLayout.Y_AXIS));
 
-        JLabel heading=new JLabel("Warning Editor");
-        heading.setForeground(Ui.TEXT); heading.setFont(heading.getFont().deriveFont(Font.BOLD,16f));
-        heading.setAlignmentX(CENTER_ALIGNMENT);
-        editor.add(heading); editor.add(Box.createVerticalStrut(6));
-
-        // Keep the polygon maker at the top of the editor so it is visible without
-        // scrolling through the warning fields.
-        JPanel polygonMaker = new JPanel(new BorderLayout(6,8));
-        polygonMaker.setBackground(new Color(32,42,54));
-        polygonMaker.setBorder(new CompoundBorder(new LineBorder(Ui.BORDER,1,true),new EmptyBorder(7,7,7,7)));
-        JLabel polygonHeading = new JLabel("WARNING AREA · POLYGON MAKER");
+        // The polygon maker stays pinned above the scrolling sections.
+        JPanel polygonMaker = new JPanel(new BorderLayout(4,4));
+        polygonMaker.setBorder(new CompoundBorder(new LineBorder(Ui.BORDER,1,true),new EmptyBorder(6,6,6,6)));
+        JPanel polygonHeader = new JPanel(new BorderLayout()); polygonHeader.setOpaque(false);
+        JLabel polygonHeading = new JLabel("Warning area");
         polygonHeading.setForeground(Ui.TEXT);
-        polygonHeading.setFont(polygonHeading.getFont().deriveFont(Font.BOLD,11f));
-        polygonMaker.add(polygonHeading,BorderLayout.NORTH);
+        polygonHeading.setFont(polygonHeading.getFont().deriveFont(Font.BOLD,12f));
+        polygonCount.setForeground(Ui.TEXT);
+        polygonHeader.add(polygonHeading,BorderLayout.WEST);
+        polygonHeader.add(polygonCount,BorderLayout.EAST);
+        polygonMaker.add(polygonHeader,BorderLayout.NORTH);
         JPanel polygonButtons = new JPanel(new GridLayout(1,3,4,0));
         polygonButtons.setOpaque(false);
         draw.setToolTipText("Click four corners on the map to create the warning area.");
@@ -87,25 +91,19 @@ public class WarningEditor extends JPanel {
         compactButton(draw); compactButton(undoPoint); compactButton(clearPolygonButton);
         polygonButtons.add(draw); polygonButtons.add(undoPoint); polygonButtons.add(clearPolygonButton);
         polygonMaker.add(polygonButtons,BorderLayout.CENTER);
-        JPanel polygonInfo = new JPanel(new BorderLayout(6,0)); polygonInfo.setOpaque(false);
-        polygonCount.setForeground(Ui.TEXT);
-        status.setForeground(Ui.TEXT);
-        polygonInfo.add(polygonCount,BorderLayout.WEST);
-        polygonInfo.add(status,BorderLayout.CENTER);
-        polygonMaker.add(polygonInfo,BorderLayout.SOUTH);
-        polygonMaker.setAlignmentX(CENTER_ALIGNMENT);
-        editor.add(polygonMaker); editor.add(Box.createVerticalStrut(4));
+        status.setEditable(false); status.setFocusable(false); status.setOpaque(false);
+        status.setLineWrap(true); status.setWrapStyleWord(true); status.setRows(2);
+        status.setForeground(Ui.TEXT); status.setFont(polygonCount.getFont().deriveFont(11f));
+        polygonMaker.add(status,BorderLayout.SOUTH);
 
-        addSection(editor,"Warning Type");
-        search.setMaximumSize(new Dimension(Integer.MAX_VALUE,23));
-        search.setPreferredSize(new Dimension(180,23));
+        JPanel typeBody = column();
         search.setFont(search.getFont().deriveFont(11f));
-        search.setToolTipText("Filter warning types");
-        editor.add(search); editor.add(Box.createVerticalStrut(3));
+        search.setToolTipText("Type to filter warning types");
+        addRow(typeBody,search);
         for (String name : EVENTS) eventModel.addElement(name);
         eventList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        eventList.setVisibleRowCount(5);
-        eventList.setFixedCellHeight(21);
+        eventList.setVisibleRowCount(4);
+        eventList.setFixedCellHeight(19);
         eventList.setFont(eventList.getFont().deriveFont(11f));
         eventList.setBackground(Ui.PANEL);
         eventList.setForeground(Ui.TEXT);
@@ -113,76 +111,74 @@ public class WarningEditor extends JPanel {
         eventList.setSelectionForeground(Color.WHITE);
         eventList.setSelectedIndex(0);
         JScrollPane eventScroll = new JScrollPane(eventList);
-        eventScroll.setPreferredSize(new Dimension(220,108));
-        eventScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,108));
         eventScroll.setBorder(new LineBorder(Ui.BORDER));
-        eventScroll.setAlignmentX(LEFT_ALIGNMENT);
-        editor.add(eventScroll);
-        addSection(editor,"Warning Threat"); addControl(editor,threat);
-        addSection(editor,"Warning Start Time (Pacific)"); addControl(editor,start);
-        addSection(editor,"Warning End Time (Pacific)"); addControl(editor,end);
+        addRow(typeBody,eventScroll);
+        JPanel timing = form();
+        addField(timing,"Threat",threat);
+        addField(timing,"Start (PT)",start);
+        addField(timing,"End (PT)",end);
+        addRow(typeBody,timing);
+        addSection(editor,"Type and timing",typeBody,true);
 
-        addSection(editor,"Warning Hazard"); addCardSection(editor,hazardCards,"+ Add Hazard",HAZARDS,CardKind.HAZARD);
-        addSection(editor,"Warning Source"); addCardSection(editor,sourceCards,"+ Add Source",SOURCES,CardKind.SOURCE);
-        addSection(editor,"Warning Impact"); addCardSection(editor,impactCards,"+ Add Impact",IMPACTS,CardKind.IMPACT);
+        JPanel details = column();
+        addCardSection(details,hazardCards,"Hazard",HAZARDS,CardKind.HAZARD);
+        addCardSection(details,sourceCards,"Source",SOURCES,CardKind.SOURCE);
+        addCardSection(details,impactCards,"Impact",IMPACTS,CardKind.IMPACT);
+        addSection(editor,"Hazard, source, impact",details,true);
 
-        addSection(editor,"Warning Actions");
         actionChecks.setOpaque(false); actionChecks.setLayout(new BoxLayout(actionChecks,BoxLayout.Y_AXIS));
-        for(String text:ACTIONS){
-            JCheckBox cb=new JCheckBox(text);
+        for(int i=0;i<ACTIONS.length;i++){
+            JCheckBox cb=new JCheckBox(ACTION_LABELS[i]);
+            cb.putClientProperty(FULL_TEXT,ACTIONS[i]);
+            cb.setToolTipText("<html><body width='260'>"+ACTIONS[i]+"</body></html>");
             cb.setOpaque(false); cb.setForeground(Ui.TEXT); cb.setAlignmentX(LEFT_ALIGNMENT);
-            cb.setFont(cb.getFont().deriveFont(11f)); cb.setMargin(new Insets(1,2,1,2));
+            cb.setFont(cb.getFont().deriveFont(11f)); cb.setMargin(new Insets(0,2,0,2));
             actionBoxes.add(cb); actionChecks.add(cb);
         }
-        editor.add(actionChecks);
+        addSection(editor,"Actions",actionChecks,false);
 
-        JPanel storm = new JPanel(new GridLayout(0,2,5,3)); storm.setOpaque(false);
-        storm.add(new JLabel("Storm observation time (Pacific)")); storm.add(observationTime);
-        storm.add(new JLabel("Storm location / landmark")); stormLocation.setFont(stormLocation.getFont().deriveFont(11f)); storm.add(stormLocation);
-        storm.add(new JLabel("Movement direction")); movementDirection.setFont(movementDirection.getFont().deriveFont(11f)); storm.add(movementDirection);
-        storm.add(new JLabel("Movement speed (mph)")); movementSpeed.setFont(movementSpeed.getFont().deriveFont(11f)); storm.add(movementSpeed);
-        addSection(editor,"Storm Details (warnings only)"); editor.add(storm);
+        JPanel storm = form();
+        addField(storm,"Observed",observationTime);
+        addField(storm,"Location",stormLocation);
+        addField(storm,"Direction",movementDirection);
+        addField(storm,"Speed (mph)",movementSpeed);
+        addSection(editor,"Storm details (warnings only)",storm,false);
 
-        addSection(editor,"Description Preview");
         preview.setEditable(false); preview.setLineWrap(true); preview.setWrapStyleWord(true);
         preview.setFont(preview.getFont().deriveFont(11f));
-        JScrollPane previewScroll = new JScrollPane(preview);
-        previewScroll.setPreferredSize(new Dimension(300,130));
-        previewScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,130));
-        editor.add(previewScroll);
-        JPanel buttons=new JPanel(new FlowLayout(FlowLayout.RIGHT)); buttons.setOpaque(false);
+        addSection(editor,"Description preview",new JScrollPane(preview),false);
+
+        JPanel buttons=new JPanel(new GridLayout(1,2,6,0)); buttons.setOpaque(false);
         JButton cancel=new JButton("Cancel"), send=new JButton("Send Warning");
         compactButton(cancel); compactButton(send);
-        buttons.add(cancel); buttons.add(send); editor.add(buttons);
+        buttons.add(cancel); buttons.add(send);
 
-        JPanel mapPanel=new JPanel(new BorderLayout(4,4)); mapPanel.setOpaque(false);
-        mapTitle=new JLabel("Warning polygon map · "+radar.selectedRadarSite());
-        mapPanel.add(mapTitle,BorderLayout.NORTH);
-        map.setView(33.5,-117.15,7); map.setAttribution("WXDC · Temecula Weather Service independent warning workspace");
-        mapPanel.add(map,BorderLayout.CENTER);
-        JPanel mapControls=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5)); mapControls.setOpaque(false);
-        JLabel mapHelp=new JLabel("Click four corners after selecting Draw 4-Point Polygon.");
-        mapHelp.setForeground(Ui.TEXT);
-        mapControls.add(mapHelp);
-        mapPanel.add(mapControls,BorderLayout.SOUTH);
-
-        editor.setAlignmentX(CENTER_ALIGNMENT);
-        editor.setMaximumSize(new Dimension(420,Integer.MAX_VALUE));
-        JPanel editorHost = new JPanel(new GridBagLayout());
-        editorHost.setBackground(Ui.PANEL);
-        GridBagConstraints editorConstraints = new GridBagConstraints();
-        editorConstraints.gridx=0; editorConstraints.gridy=0; editorConstraints.weightx=1;
-        editorConstraints.fill=GridBagConstraints.HORIZONTAL; editorConstraints.anchor=GridBagConstraints.NORTH;
-        editorHost.add(editor,editorConstraints);
-        JScrollPane editorScroll = new JScrollPane(editorHost);
+        JScrollPane editorScroll = new JScrollPane(editor);
         editorScroll.setBorder(null);
         editorScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         editorScroll.getVerticalScrollBar().setUnitIncrement(18);
         editorScroll.getViewport().setBackground(Ui.PANEL);
 
-        JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,editorScroll,mapPanel);
-        split.setResizeWeight(.40); split.setContinuousLayout(true);
-        split.setDividerLocation(360); split.setOneTouchExpandable(true);
+        JPanel sidebar = new JPanel(new BorderLayout(0,4));
+        sidebar.add(polygonMaker,BorderLayout.NORTH);
+        sidebar.add(editorScroll,BorderLayout.CENTER);
+        sidebar.add(buttons,BorderLayout.SOUTH);
+        sidebar.setMinimumSize(new Dimension(260,200));
+
+        JPanel mapPanel=new JPanel(new BorderLayout(4,4)); mapPanel.setOpaque(false);
+        mapTitle=new JLabel("Warning polygon map");
+        mapPanel.add(mapTitle,BorderLayout.NORTH);
+        map.setView(33.5,-117.15,7); map.setAttribution("WXDC · Temecula Weather Service independent warning workspace");
+        mapPanel.add(map,BorderLayout.CENTER);
+        JPanel mapControls=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5)); mapControls.setOpaque(false);
+        JLabel mapHelp=new JLabel("Press Draw, then click four corners.");
+        mapHelp.setForeground(Ui.TEXT);
+        mapControls.add(mapHelp);
+        mapPanel.add(mapControls,BorderLayout.SOUTH);
+
+        JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,sidebar,mapPanel);
+        split.setResizeWeight(0); split.setContinuousLayout(true);
+        split.setDividerLocation(320); split.setOneTouchExpandable(true);
         add(split,BorderLayout.CENTER);
 
         search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
@@ -194,14 +190,16 @@ public class WarningEditor extends JPanel {
         threat.addActionListener(e->refreshPreview());
         start.addChangeListener(e->validateTimes());
         end.addChangeListener(e->validateTimes());
+        observationTime.addChangeListener(e->refreshPreview());
         for(JCheckBox cb:actionBoxes)cb.addActionListener(e->refreshPreview());
         draw.addActionListener(e->beginPolygon());
         undoPoint.addActionListener(e->undoPolygonPoint());
         clearPolygonButton.addActionListener(e->clearPolygon());
-        cancel.addActionListener(e->{clearPolygon();clearCards();status.setText("Draft cancelled.");});
+        cancel.addActionListener(e->{clearPolygon();clearCards();start.useNow();status.setText("Draft cancelled.");});
         send.addActionListener(e -> sendWarning(send));
-        javax.swing.Timer sync=new javax.swing.Timer(1200,e->syncRadar()); sync.start();
-        syncRadar(); updateStormVisibility(); refreshPreview();
+        // Keeps new frames and scans coming in without moving the map.
+        javax.swing.Timer sync=new javax.swing.Timer(1200,e->{if(source!=null&&isShowing())map.copyImageryFrom(source);}); sync.start();
+        updateStormVisibility(); refreshPreview();
         undoPoint.setEnabled(false);
         clearPolygonButton.setEnabled(false);
     }
@@ -237,7 +235,7 @@ public class WarningEditor extends JPanel {
                     status.setText("Publisher error · warning not confirmed.");
                     JOptionPane.showMessageDialog(this,
                             "Could not publish the warning.\n\n" + ex.getMessage()
-                            + "\n\nMake sure the Python publisher is running and TWS_LOCAL_API_KEY is set.",
+                                    + "\n\nMake sure the publisher window from Start-Publisher.bat is open.",
                             "Publisher connection failed", JOptionPane.ERROR_MESSAGE);
                 });
             }
@@ -248,13 +246,13 @@ public class WarningEditor extends JPanel {
 
     private String buildPublisherPayload() {
         Instant now = Instant.now();
-        Instant effective = ((Date) start.getValue()).toInstant();
+        Instant effective = start.isNow() ? now : start.getValue().toInstant();
         Instant expires = ((Date) end.getValue()).toInstant();
         String date = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC).format(now);
         String id = "TWS-" + date + "-" + now.getEpochSecond();
         String event = selectedEvent();
         List<String> selectedActions = new ArrayList<>();
-        for (JCheckBox cb : actionBoxes) if (cb.isSelected()) selectedActions.add(cb.getText());
+        for (JCheckBox cb : actionBoxes) if (cb.isSelected()) selectedActions.add((String) cb.getClientProperty(FULL_TEXT));
 
         StringBuilder json = new StringBuilder(2048);
         json.append("{");
@@ -322,23 +320,54 @@ public class WarningEditor extends JPanel {
     }
 
     private enum CardKind { HAZARD,SOURCE,IMPACT }
-    private static JSpinner dateSpinner(Date initial){
-        JSpinner s=new JSpinner(new SpinnerDateModel(initial,null,null,Calendar.MINUTE));
-        s.setEditor(new JSpinner.DateEditor(s,"yyyy-MM-dd HH:mm z"));
-        s.setMaximumSize(new Dimension(Integer.MAX_VALUE,23)); s.setFont(s.getFont().deriveFont(11f)); return s;
-    }
     private static JPanel cardPanel(){JPanel p=new JPanel();p.setOpaque(false);p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));return p;}
-    private static void addSection(JPanel p,String name){JLabel l=new JLabel(name);l.setForeground(Ui.TEXT);l.setFont(l.getFont().deriveFont(Font.BOLD,11f));l.setAlignmentX(LEFT_ALIGNMENT);p.add(Box.createVerticalStrut(6));p.add(l);}
-    private static void addControl(JPanel p,JComponent c){c.setMaximumSize(new Dimension(Integer.MAX_VALUE,23));c.setFont(c.getFont().deriveFont(11f));p.add(c);}
+    private static JPanel column(){JPanel p=cardPanel();p.setBorder(new EmptyBorder(2,0,4,0));return p;}
+    private static JPanel form(){JPanel p=new JPanel(new GridBagLayout());p.setOpaque(false);return p;}
+    private static void addRow(JPanel column,JComponent c){
+        c.setAlignmentX(LEFT_ALIGNMENT);
+        column.add(c);column.add(Box.createVerticalStrut(3));
+    }
+    private static void addField(JPanel form,String name,JComponent field){
+        JLabel label=new JLabel(name);label.setForeground(Ui.TEXT);label.setFont(label.getFont().deriveFont(11f));
+        field.setFont(field.getFont().deriveFont(11f));
+        GridBagConstraints c=new GridBagConstraints();
+        c.gridy=form.getComponentCount()/2;c.insets=new Insets(1,0,1,6);c.anchor=GridBagConstraints.WEST;
+        form.add(label,c);
+        c.weightx=1;c.fill=GridBagConstraints.HORIZONTAL;c.insets=new Insets(1,0,1,0);
+        form.add(field,c);
+    }
+    /** A header button that shows or hides its section. */
+    private static void addSection(JPanel editor,String name,JComponent body,boolean open){
+        JToggleButton header=new JToggleButton((open?"\u2212  ":"+  ")+name,open);
+        header.setFont(header.getFont().deriveFont(Font.BOLD,11f));
+        header.setHorizontalAlignment(SwingConstants.LEFT);
+        header.setMargin(new Insets(3,6,3,6));
+        header.setFocusPainted(false);
+        header.setMaximumSize(new Dimension(Integer.MAX_VALUE,header.getPreferredSize().height));
+        header.setAlignmentX(LEFT_ALIGNMENT);
+        body.setAlignmentX(LEFT_ALIGNMENT);
+        body.setVisible(open);
+        header.addActionListener(e->{
+            body.setVisible(header.isSelected());
+            header.setText((header.isSelected()?"\u2212  ":"+  ")+name);
+            editor.revalidate();
+        });
+        editor.add(header);editor.add(body);editor.add(Box.createVerticalStrut(4));
+    }
     private static void compactButton(JButton button){
         button.setFont(button.getFont().deriveFont(11f));
         button.setMargin(new Insets(3,6,3,6));
         button.setFocusable(false);
     }
-    private void addCardSection(JPanel editor,JPanel cards,String label,String[] choices,CardKind kind){
-        JButton add=new JButton(label);compactButton(add);add.setAlignmentX(LEFT_ALIGNMENT);
+    private void addCardSection(JPanel column,JPanel cards,String name,String[] choices,CardKind kind){
+        JPanel row=new JPanel(new BorderLayout());row.setOpaque(false);
+        JLabel label=new JLabel(name);label.setForeground(Ui.TEXT);label.setFont(label.getFont().deriveFont(11f));
+        JButton add=new JButton("+ Add");compactButton(add);
+        add.setToolTipText("Add "+name.toLowerCase(Locale.ROOT));
         add.addActionListener(e->showAddDialog(choices,kind));
-        editor.add(add);editor.add(cards);
+        row.add(label,BorderLayout.WEST);row.add(add,BorderLayout.EAST);
+        addRow(column,row);
+        addRow(column,cards);
     }
     private void filterEvents(){
         String q=search.getText().trim().toLowerCase(Locale.ROOT);
@@ -391,25 +420,32 @@ public class WarningEditor extends JPanel {
         refreshPreview();
     }
     private void addCard(JPanel panel,List<String> values,String value){
-        values.add(value);JPanel card=new JPanel(new BorderLayout(8,2));card.setBackground(new Color(38,46,58));card.setBorder(new CompoundBorder(new LineBorder(Ui.BORDER),new EmptyBorder(7,8,7,5)));
-        JLabel text=new JLabel(value);text.setForeground(Ui.TEXT);JButton remove=new JButton("🗑");remove.setMargin(new Insets(1,5,1,5));remove.setToolTipText("Delete card");
+        values.add(value);
+        JPanel card=new JPanel(new BorderLayout(6,0));
+        card.setBorder(new CompoundBorder(new LineBorder(Ui.BORDER),new EmptyBorder(1,6,1,1)));
+        // One line per card; long text is cut with "..." and shown in full on hover.
+        JLabel text=new JLabel(value);text.setForeground(Ui.TEXT);text.setFont(text.getFont().deriveFont(11f));
+        text.setToolTipText(value);text.setMinimumSize(new Dimension(0,0));
+        JButton remove=new JButton("\u00d7");compactButton(remove);remove.setToolTipText("Remove");
         remove.addActionListener(e->{values.remove(value);panel.remove(card);panel.revalidate();panel.repaint();refreshPreview();});
-        card.add(text,BorderLayout.CENTER);card.add(remove,BorderLayout.EAST);card.setAlignmentX(LEFT_ALIGNMENT);card.setMaximumSize(new Dimension(Integer.MAX_VALUE,42));
+        card.add(text,BorderLayout.CENTER);card.add(remove,BorderLayout.EAST);card.setAlignmentX(LEFT_ALIGNMENT);
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height));
         panel.add(card);panel.revalidate();panel.repaint();
     }
     private void clearCards(){hazards.clear();sources.clear();impacts.clear();hazardCards.removeAll();sourceCards.removeAll();impactCards.removeAll();for(JCheckBox b:actionBoxes)b.setSelected(false);refreshPreview();}
     private boolean validateTimes(){
         Instant a=((Date)start.getValue()).toInstant(),b=((Date)end.getValue()).toInstant(),now=Instant.now();
-        if(!a.isAfter(now)){status.setText("Start time must be in the future.");return false;}
+        refreshPreview();
+        if(!start.isNow()&&!a.isAfter(now)){status.setText("Start time must be in the future.");return false;}
         if(!b.isAfter(a)){status.setText("End time must be after start time.");return false;}
-        status.setText("Times valid · Pacific time");refreshPreview();return true;
+        status.setText("Times valid · Pacific time");return true;
     }
-    private void syncRadar(){
-        RadarSweep sweep=radar.currentRadarSweep();
-        if(sweep==null){mapTitle.setText("National Mosaic selected · choose an individual radar site");return;}
-        double[] v=radar.map().viewState();map.applyView(v[0],v[1],(int)v[2]);map.setRadar(sweep);
-        map.setCaption(sweep.site+" · "+sweep.kind+" · warning workspace");
-        mapTitle.setText("Warning polygon map · "+sweep.site+" · "+sweep.kind);
+    /** Picks which tab's map to show. The view moves only when moveView is true, so panning here sticks. */
+    public void follow(MapPanel tabMap,String tabName,boolean moveView){
+        source=tabMap;
+        mapTitle.setText("Warning polygon map · from "+tabName+" tab");
+        if(moveView){double[] v=tabMap.viewState();map.applyView(v[0],v[1],(int)v[2]);}
+        map.copyImageryFrom(tabMap);
     }
     private void beginPolygon(){
         polygon.clear();
@@ -472,7 +508,7 @@ public class WarningEditor extends JPanel {
     }
     private static boolean onSegment(double[] a,double[] b,double[] p){
         return p[1]>=Math.min(a[1],b[1])-1e-10 && p[1]<=Math.max(a[1],b[1])+1e-10
-            && p[0]>=Math.min(a[0],b[0])-1e-10 && p[0]<=Math.max(a[0],b[0])+1e-10;
+                && p[0]>=Math.min(a[0],b[0])-1e-10 && p[0]<=Math.max(a[0],b[0])+1e-10;
     }
     private void undoPolygonPoint(){
         if(polygon.isEmpty())return;
@@ -514,14 +550,14 @@ public class WarningEditor extends JPanel {
         b.append("* Until ").append(DateTimeFormatter.ofPattern("h:mm a z 'on' MMMM d").withZone(PACIFIC).format(((Date)end.getValue()).toInstant())).append(".\n\n");
         if(!isWatch()){
             b.append("* At ").append(DateTimeFormatter.ofPattern("h:mm a z").withZone(PACIFIC).format(((Date)observationTime.getValue()).toInstant()))
-             .append(", a storm was located near ").append(stormLocation.getText().isBlank()?"[location]":stormLocation.getText().trim())
-             .append(", moving ").append(movementDirection.getText().trim()).append(" at ").append(movementSpeed.getValue()).append(" mph.\n\n");
+                    .append(", a storm was located near ").append(stormLocation.getText().isBlank()?"[location]":stormLocation.getText().trim())
+                    .append(", moving ").append(movementDirection.getText().trim()).append(" at ").append(movementSpeed.getValue()).append(" mph.\n\n");
         }
         if(!hazards.isEmpty())b.append("HAZARD... ").append(joined(hazards)).append(".\n\n");
         if(!sources.isEmpty())b.append("SOURCE... ").append(joined(sources)).append(".\n\n");
         if(!impacts.isEmpty())b.append("IMPACT... Damage to ").append(joined(impacts)).append(" is expected. Flying debris may be dangerous.\n\n");
         b.append("* Locations impacted include...\n  [Cities, towns, neighborhoods, highways, airports, schools, and landmarks]\n\n");
-        List<String> selected=new ArrayList<>();for(JCheckBox cb:actionBoxes)if(cb.isSelected())selected.add(cb.getText());
+        List<String> selected=new ArrayList<>();for(JCheckBox cb:actionBoxes)if(cb.isSelected())selected.add((String)cb.getClientProperty(FULL_TEXT));
         if(!selected.isEmpty()){b.append("PRECAUTIONARY/PREPAREDNESS ACTIONS...\n\n");for(String a:selected)b.append(a).append("\n\n");}
         b.append("&&\n\n");
         if(!isWatch()){
@@ -532,7 +568,15 @@ public class WarningEditor extends JPanel {
         } else b.append("LAT...LON [polygon coordinates]\n");
         b.append("\n$$");return b.toString();
     }
-    private void refreshPreview(){if(preview!=null)preview.setText(description());}
+    private void refreshPreview(){if(preview!=null){preview.setText(description());preview.setCaretPosition(0);}}
+    /** Keeps the form exactly as wide as its scroll pane, so nothing is cut off sideways. */
+    private static final class WidthTrackingPanel extends JPanel implements Scrollable {
+        public Dimension getPreferredScrollableViewportSize(){return getPreferredSize();}
+        public int getScrollableUnitIncrement(Rectangle r,int o,int d){return 18;}
+        public int getScrollableBlockIncrement(Rectangle r,int o,int d){return r.height;}
+        public boolean getScrollableTracksViewportWidth(){return true;}
+        public boolean getScrollableTracksViewportHeight(){return false;}
+    }
     /** Closed GeoJSON ring, in [longitude, latitude] order. */
     public List<double[]> geoJsonRing(){
         if(polygon.size()!=4)return List.of();List<double[]> ring=new ArrayList<>();
