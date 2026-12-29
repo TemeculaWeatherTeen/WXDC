@@ -116,6 +116,7 @@ public class MapPanel extends JPanel {
     private Consumer<String> markerListener;
     private Consumer<double[]> viewListener;
     private Consumer<double[]> mapClickListener;
+    private List<double[]> authoringPolygon = new ArrayList<>();
 
     public MapPanel() {
         setBackground(Color.BLACK);
@@ -300,6 +301,12 @@ public class MapPanel extends JPanel {
 
     /** Receives one latitude/longitude pair for a completed map click; null disables it. */
     public void setMapClickListener(Consumer<double[]> listener) { mapClickListener = listener; }
+
+    /** Draws a live authoring polygon; points are [latitude, longitude]. */
+    public void setAuthoringPolygon(List<double[]> points) {
+        authoringPolygon = points == null ? new ArrayList<>() : new ArrayList<>(points);
+        repaint();
+    }
 
     private void fireViewChanged() {
         if (viewListener != null) viewListener.accept(viewState());
@@ -779,6 +786,7 @@ public class MapPanel extends JPanel {
         drawLightning(f, dpi);
         drawWarnings(f, dpi);
         lines.paint(f, cx, cy, scale(), w, h, zoom);
+        drawAuthoringPolygon(f);
         drawMarkers(f, dpi);
         drawText(f, dpi);
         drawWarningTooltip(f, dpi);
@@ -1266,6 +1274,23 @@ public class MapPanel extends JPanel {
     private static final Font READOUT_FONT = new Font("SansSerif", Font.BOLD, 12);
     private static final Font CAPTION_FONT = new Font("SansSerif", Font.BOLD, 13);
     private static final Font SMALL_FONT = new Font("SansSerif", Font.PLAIN, 10);
+
+    private void drawAuthoringPolygon(GpuTexturePanel.Frame f) {
+        if (authoringPolygon == null || authoringPolygon.size() < 2) return;
+        List<Float> values = new ArrayList<>();
+        for (double[] point : authoringPolygon) {
+            values.add((float) nx(point[1]));
+            values.add((float) ny(point[0]));
+        }
+        if (authoringPolygon.size() >= 3) {
+            double[] first = authoringPolygon.get(0);
+            values.add((float) nx(first[1]));
+            values.add((float) ny(first[0]));
+        }
+        float[] line = new float[values.size()];
+        for (int i = 0; i < values.size(); i++) line[i] = values.get(i);
+        f.lines(line, 0xFFFFD54F, 3.2f, cx, cy, scale());
+    }
 
     private void drawMarkers(GpuTexturePanel.Frame f, double dpi) {
         for (Marker m : markers) {
