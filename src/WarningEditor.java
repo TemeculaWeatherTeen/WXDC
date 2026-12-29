@@ -272,6 +272,14 @@ public class WarningEditor extends JPanel {
     }
     private void addPolygonPoint(double[] ll){
         if(!polygonDrawing || polygon.size()>=4)return;
+        if(!polygon.isEmpty() && distanceSquared(polygon.get(polygon.size()-1),ll)<1.0e-10){
+            updatePolygonStatus("That point is too close to the previous point. Choose another spot.");
+            return;
+        }
+        if(polygon.size()==3 && wouldSelfIntersect(ll)){
+            updatePolygonStatus("That fourth point would cross an existing edge. Choose another point.");
+            return;
+        }
         polygon.add(ll);
         vertexModel.addElement(String.format(Locale.ROOT,"%d. %.5f, %.5f",polygon.size(),ll[0],ll[1]));
         map.setAuthoringPolygon(polygon);
@@ -281,11 +289,38 @@ public class WarningEditor extends JPanel {
             map.setMapClickListener(null);
             draw.setEnabled(true);
             undoPoint.setEnabled(true);
-            updatePolygonStatus("Polygon complete · closed automatically.");
+            updatePolygonStatus("Polygon complete · four edges connected · no crossings.");
         } else {
-            updatePolygonStatus("Click map point "+(polygon.size()+1)+" of 4.");
+            updatePolygonStatus("Point "+polygon.size()+" placed · click point "+(polygon.size()+1)+" of 4.");
         }
         refreshPreview();
+    }
+    private static double distanceSquared(double[] a,double[] b){
+        double dx=a[1]-b[1],dy=a[0]-b[0];return dx*dx+dy*dy;
+    }
+    private boolean wouldSelfIntersect(double[] fourth){
+        double[] p1=polygon.get(0),p2=polygon.get(1),p3=polygon.get(2);
+        // Candidate edges are p3->p4 and p4->p1. Neither may cross
+        // either of the already-created non-adjacent edges.
+        return segmentsIntersect(p1,p2,p3,fourth) || segmentsIntersect(p2,p3,fourth,p1);
+    }
+    private static boolean segmentsIntersect(double[] a,double[] b,double[] c,double[] d){
+        double o1=orientation(a,b,c),o2=orientation(a,b,d);
+        double o3=orientation(c,d,a),o4=orientation(c,d,b);
+        double eps=1.0e-10;
+        if(Math.abs(o1)<eps && onSegment(a,b,c))return true;
+        if(Math.abs(o2)<eps && onSegment(a,b,d))return true;
+        if(Math.abs(o3)<eps && onSegment(c,d,a))return true;
+        if(Math.abs(o4)<eps && onSegment(c,d,b))return true;
+        return (o1>0)!=(o2>0) && (o3>0)!=(o4>0);
+    }
+    private static double orientation(double[] a,double[] b,double[] c){
+        double ax=a[1],ay=a[0],bx=b[1],by=b[0],cx=c[1],cy=c[0];
+        return (bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+    }
+    private static boolean onSegment(double[] a,double[] b,double[] p){
+        return p[1]>=Math.min(a[1],b[1])-1e-10 && p[1]<=Math.max(a[1],b[1])+1e-10
+            && p[0]>=Math.min(a[0],b[0])-1e-10 && p[0]<=Math.max(a[0],b[0])+1e-10;
     }
     private void undoPolygonPoint(){
         if(polygon.isEmpty())return;
