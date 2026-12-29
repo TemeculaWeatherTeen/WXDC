@@ -964,6 +964,7 @@ public class MapPanel extends JPanel {
                 if (!view.equals(radarView)) return;
                 BufferedImage img = RadarRenderer.render(sweep, w, h, x, y, s, blend,
                         Colormaps.radarScale(sweep.kind.name()));
+                if (img == null) { radarLoading.remove(sweep); return; }
                 SwingUtilities.invokeLater(() -> {
                     if (view.equals(radarView)) synchronized (radarImages) {
                         radarImages.put(sweep, img);

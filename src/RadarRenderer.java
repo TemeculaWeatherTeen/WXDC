@@ -151,6 +151,8 @@ final class RadarRenderer {
 
     static BufferedImage render(RadarSweep s, int w, int h, double cx, double cy, double scale, boolean smooth,
                                 WxdcColors.Scale palette) {
+        if (s == null || s.azimuth == null || s.levels == null || s.lut == null) return null;
+        if (palette == null) palette = scaleFor(s.kind);
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         int[] pixels = new int[w * h];
         int[] index = azimuthIndexOf(s);
