@@ -153,10 +153,11 @@ final class RadarRenderer {
                                 WxdcColors.Scale palette) {
         if (s == null || s.azimuth == null || s.levels == null || s.lut == null) return null;
         if (palette == null) palette = scaleFor(s.kind);
+        final WxdcColors.Scale pal = palette;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         int[] pixels = new int[w * h];
         int[] index = azimuthIndexOf(s);
-        int[] colors = colorsOf(s, palette);
+        int[] colors = colorsOf(s, pal);
 
         double lat0 = Math.toRadians(s.latitude), sin0 = Math.sin(lat0), cos0 = Math.cos(lat0);
         double el = Math.toRadians(s.elevation);
@@ -193,7 +194,7 @@ final class RadarRenderer {
                 double position = (slant(ground, el) - s.firstGate) / s.gateSpacing;
                 int gate = (int) Math.floor(position + 0.5);
                 if (blend) {
-                    pixels[y * w + x] = smoothed(s, around, r, az, position, jump, palette);
+                    pixels[y * w + x] = smoothed(s, around, r, az, position, jump, pal);
                     continue;
                 }
                 char[] row = s.levels[r];
