@@ -257,12 +257,21 @@ public class ProductView extends JPanel {
             LocalDateTime run = currentRun();
             Models.Product product = currentProduct();
             if (run == null || product == null) return;
-            try {
-                String path = modelProvider(spec).downloadRun(spec, run, playback.getFrame() * spec.hourStep, product);
-                note.setText("<html>Downloaded " + path + "</html>");
-            } catch (Exception ex) {
-                note.setText("<html>Download failed: " + ex.getMessage() + "</html>");
-            }
+            Models.Spec s = spec;
+            int hour = playback.getFrame() * s.hourStep;
+            note.setText("Downloading...");
+            Thread t = new Thread(() -> {
+                String message;
+                try {
+                    message = "Downloaded " + modelProvider(s).downloadRun(s, run, hour, product);
+                } catch (Exception ex) {
+                    message = "Download failed: " + ex.getMessage();
+                }
+                String done = "<html>" + message + "</html>";
+                SwingUtilities.invokeLater(() -> note.setText(done));
+            });
+            t.setDaemon(true);
+            t.start();
         });
         runBox.addActionListener(e -> {
             if (updating) return;
@@ -305,6 +314,7 @@ public class ProductView extends JPanel {
                 }
                 LocalDateTime finalRun = run;
                 SwingUtilities.invokeLater(() -> {
+                    if (!spec.name.equals("SCWRF")) return;
                     runs.clear();
                     runBox.removeAllItems();
                     if (finalRun == null) {

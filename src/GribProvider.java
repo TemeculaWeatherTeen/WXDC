@@ -31,6 +31,7 @@ import java.util.stream.IntStream;
 public class GribProvider implements Models.Provider {
 
     private static final float KNOTS = 1.943844f;
+    private static final LocalDateTime NAM_RETIRED = LocalDateTime.of(2026, 11, 3, 12, 0);
     private static final Pattern MB_LEVEL = Pattern.compile("\\d+ mb");
     private static final Pattern ACC_SPAN = Pattern.compile("(\\d+)-(\\d+) (hour|day) acc");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyyMMdd");
@@ -58,14 +59,8 @@ public class GribProvider implements Models.Provider {
                                DoubleConsumer progress) throws Exception {
         progress.accept(5);
 
-        String model = spec.name;
-        for (String url : urls(model, fileFor(model, "surface"), run, hour)) {
-            ensureCached(url);
-        }
-        if (model.equals("RRFS")) {
-            for (String url : urls(model, fileFor(model, "500 mb"), run, hour)) {
-                ensureCached(url);
-            }
+        if (spec.name.startsWith("NAM") && !run.isBefore(NAM_RETIRED)) {
+            throw new IOException("NOAA retired NAM on Nov 3, 2026. Load an earlier date, or use RRFS.");
         }
         Request q = new Request(spec.name, run, hour, progress);
         Field a, contours = null;
@@ -381,26 +376,19 @@ public class GribProvider implements Models.Provider {
         if (Files.exists(target)) return target.toString();
         Files.createDirectories(target.getParent());
         Path temp = target.resolveSibling(target.getFileName() + ".tmp");
-        Files.write(temp, bytes(url, 0, -1));
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofMinutes(15)).header("User-Agent", "WXDC/1.0").build();
+        HttpResponse<Path> response = HTTP.send(request, HttpResponse.BodyHandlers.ofFile(temp));
+        if (response.statusCode() != 200) {
+            Files.deleteIfExists(temp);
+            throw new IOException("Model server returned HTTP " + response.statusCode());
+        }
         try {
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (java.nio.file.AtomicMoveNotSupportedException e) {
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
         }
         return target.toString();
-    }
-
-    private static void ensureCached(String url) throws IOException, InterruptedException {
-        Path cached = cacheFile(url);
-        if (Files.exists(cached)) return;
-        Files.createDirectories(cached.getParent());
-        Path temp = cached.resolveSibling(cached.getFileName() + ".tmp");
-        Files.write(temp, bytes(url, 0, -1));
-        try {
-            Files.move(temp, cached, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(temp, cached, StandardCopyOption.REPLACE_EXISTING);
-        }
     }
 
     private final Map<String, Object> indexLocks = new ConcurrentHashMap<>();

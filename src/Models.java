@@ -45,7 +45,7 @@ public final class Models {
             if (name.equals("HRRR")) return longRun ? 48 : 18;
             if (name.equals("RRFS")) return longRun ? 84 : 18;
             if (name.startsWith("NAM")) return 84;
-            if (name.equals("SCWRF")) return 48;
+            if (name.equals("SCWRF")) return ScwrfProvider.forecastHours();
             return maxHour;
         }
     }
@@ -126,10 +126,11 @@ public final class Models {
     }
 
     public static boolean available(Spec s, Product p) {
+        if (s.name.equals("SCWRF")) return ScwrfProvider.supports(p.name);
         if (p.name.equals("Effective SRH")) return s.name.equals("RRFS");
         if (p.name.equals("MLCAPE") || p.name.equals("MUCAPE")
                 || p.name.equals("0-1 km SRH") || p.name.equals("Significant Tornado Parameter")) {
-            return s.name.equals("NAM 32km");
+            return s.name.equals("HRRR") || s.name.equals("RRFS") || s.name.equals("NAM 32km");
         }
         if (p.name.equals("Updraft Helicity 2-5 km")) return s.name.equals("HRRR") || s.name.equals("RRFS");
         if (p.name.equals("Supercell Composite")) return s.convectionAllowing;

@@ -23,6 +23,30 @@ final class Grib2 {
         return g;
     }
 
+    /** Lambert conformal grid; row 0 is south and (lat1, lon1) is the first point. Degrees and metres. */
+    static Grib2 lambert(int nx, int ny, double lat1, double lon1, double lov,
+                         double trueLat1, double trueLat2, double dx, double dy) {
+        Grib2 g = new Grib2();
+        g.nx = nx;
+        g.ny = ny;
+        g.lov = lov;
+        g.dx = dx;
+        g.dy = dy;
+        g.project(Math.toRadians(lat1), lon1, Math.toRadians(trueLat1), Math.toRadians(trueLat2));
+        return g;
+    }
+
+    private void project(double la1, double lo1, double p1, double p2) {
+        lambert = true;
+        n = Math.abs(p1 - p2) < 1e-9 ? Math.sin(p1)
+                : Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(half(p2) / half(p1));
+        f = Math.cos(p1) * Math.pow(half(p1), n) / n;
+        rho0 = R * f / Math.pow(half(p1), n);
+        double rho = R * f / Math.pow(half(la1), n), theta = n * Math.toRadians(wrap(lo1 - lov));
+        x1 = rho * Math.sin(theta);
+        y1 = rho0 - rho * Math.cos(theta);
+    }
+
     float[] values;
     int nx, ny;
 
@@ -89,19 +113,12 @@ final class Grib2 {
             return b.get(at + 71) & 0xFF;
         }
         if (template != 30) throw new IOException("Unsupported GRIB2 grid template 3." + template);
-        lambert = true;
         double la1 = Math.toRadians(s32(b, at + 38) / 1e6), lo1 = s32(b, at + 42) / 1e6;
         lov = s32(b, at + 51) / 1e6;
         dx = b.getInt(at + 55) / 1000.0;
         dy = b.getInt(at + 59) / 1000.0;
         double p1 = Math.toRadians(s32(b, at + 65) / 1e6), p2 = Math.toRadians(s32(b, at + 69) / 1e6);
-        n = Math.abs(p1 - p2) < 1e-9 ? Math.sin(p1)
-                : Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(half(p2) / half(p1));
-        f = Math.cos(p1) * Math.pow(half(p1), n) / n;
-        rho0 = R * f / Math.pow(half(p1), n);
-        double rho = R * f / Math.pow(half(la1), n), theta = n * Math.toRadians(wrap(lo1 - lov));
-        x1 = rho * Math.sin(theta);
-        y1 = rho0 - rho * Math.cos(theta);
+        project(la1, lo1, p1, p2);
         return b.get(at + 64) & 0xFF;
     }
 

@@ -73,7 +73,7 @@ final class ModelImage extends BufferedImage {
                 int i2 = global ? (i + 1) % nx : Math.min(i + 1, nx - 1), j2 = Math.min(j + 1, ny - 1);
                 int a = code(j * nx + i), b = code(j * nx + i2), c = code(j2 * nx + i), d = code(j2 * nx + i2);
                 if (a != 0 && b != 0 && c != 0 && d != 0) {
-                    double fx = x - i, fy = y - j;
+                    double fx = Math.max(0, x - i), fy = Math.max(0, y - j);
                     double low = a + (b - a) * fx, high = c + (d - c) * fx;
                     return low + (high - low) * fy;
                 }
