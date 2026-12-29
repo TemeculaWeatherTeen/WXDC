@@ -115,6 +115,7 @@ public class MapPanel extends JPanel {
     private String selectedMarker;
     private Consumer<String> markerListener;
     private Consumer<double[]> viewListener;
+    private Consumer<double[]> mapClickListener;
 
     public MapPanel() {
         setBackground(Color.BLACK);
@@ -175,6 +176,14 @@ public class MapPanel extends JPanel {
                     return;
                 }
                 if (press == null || press.distance(e.getPoint()) > 4) return;
+                if (mapClickListener != null) {
+                    double wx = cx + (e.getX() - getWidth() / 2.0) / scale();
+                    double wy = cy + (e.getY() - getHeight() / 2.0) / scale();
+                    double lon = wx * 360.0 - 180.0;
+                    double lat = Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1.0 - 2.0 * wy))));
+                    mapClickListener.accept(new double[]{lat, lon});
+                    return;
+                }
                 if (markerListener != null) {
                     Marker best = null;
                     double bestD = 12;
@@ -288,6 +297,9 @@ public class MapPanel extends JPanel {
     }
 
     public void setViewListener(Consumer<double[]> l) { viewListener = l; }
+
+    /** Receives one latitude/longitude pair for a completed map click; null disables it. */
+    public void setMapClickListener(Consumer<double[]> listener) { mapClickListener = listener; }
 
     private void fireViewChanged() {
         if (viewListener != null) viewListener.accept(viewState());
