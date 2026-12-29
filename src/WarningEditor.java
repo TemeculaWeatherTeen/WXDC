@@ -199,15 +199,126 @@ public class WarningEditor extends JPanel {
         undoPoint.addActionListener(e->undoPolygonPoint());
         clearPolygonButton.addActionListener(e->clearPolygon());
         cancel.addActionListener(e->{clearPolygon();clearCards();status.setText("Draft cancelled.");});
-        send.addActionListener(e->{
-            if(!validateTimes())return;
-            if(polygon.size()!=4){JOptionPane.showMessageDialog(this,"Draw a four-point polygon first.");return;}
-            JOptionPane.showMessageDialog(this,"The local authenticated publisher is not connected yet. No warning was sent.","Publisher not configured",JOptionPane.INFORMATION_MESSAGE);
-        });
+        send.addActionListener(e -> sendWarning(send));
         javax.swing.Timer sync=new javax.swing.Timer(1200,e->syncRadar()); sync.start();
         syncRadar(); updateStormVisibility(); refreshPreview();
         undoPoint.setEnabled(false);
         clearPolygonButton.setEnabled(false);
+    }
+
+    private void sendWarning(JButton sendButton) {
+        if (!validateTimes()) return;
+        if (polygon.size() != 4) {
+            JOptionPane.showMessageDialog(this, "Draw and complete a four-point polygon first.",
+                    "Warning area required", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (hazards.isEmpty() || sources.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Add at least one hazard and one source before sending.",
+                    "Warning details required", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        String payload = buildPublisherPayload();
+        sendButton.setEnabled(false);
+        status.setText("Sending warning to local publisher...");
+        Thread worker = new Thread(() -> {
+            try {
+                String response = WarningPublisherClient.publish(payload);
+                SwingUtilities.invokeLater(() -> {
+                    sendButton.setEnabled(true);
+                    status.setText("Warning accepted by local publisher.");
+                    JOptionPane.showMessageDialog(this, response, "Warning published",
+                            JOptionPane.INFORMATION_MESSAGE);
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> {
+                    sendButton.setEnabled(true);
+                    status.setText("Publisher error · warning not confirmed.");
+                    JOptionPane.showMessageDialog(this,
+                            "Could not publish the warning.\n\n" + ex.getMessage()
+                            + "\n\nMake sure the Python publisher is running and TWS_LOCAL_API_KEY is set.",
+                            "Publisher connection failed", JOptionPane.ERROR_MESSAGE);
+                });
+            }
+        }, "WXDC-warning-publish");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private String buildPublisherPayload() {
+        Instant now = Instant.now();
+        Instant effective = ((Date) start.getValue()).toInstant();
+        Instant expires = ((Date) end.getValue()).toInstant();
+        String date = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC).format(now);
+        String id = "TWS-" + date + "-" + now.getEpochSecond();
+        String event = selectedEvent();
+        List<String> selectedActions = new ArrayList<>();
+        for (JCheckBox cb : actionBoxes) if (cb.isSelected()) selectedActions.add(cb.getText());
+
+        StringBuilder json = new StringBuilder(2048);
+        json.append("{");
+        json.append("\"id\":").append(jsonString(id)).append(",");
+        json.append("\"sender\":\"Temecula Weather Service\",");
+        json.append("\"event\":").append(jsonString(event)).append(",");
+        json.append("\"status\":\"Actual\",\"messageType\":\"Alert\",");
+        json.append("\"sent\":").append(jsonString(now.toString())).append(",");
+        json.append("\"effective\":").append(jsonString(effective.toString())).append(",");
+        json.append("\"expires\":").append(jsonString(expires.toString())).append(",");
+        json.append("\"threat\":").append(jsonString(String.valueOf(threat.getSelectedItem()))).append(",");
+        json.append("\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[");
+        List<double[]> ring = geoJsonRing();
+        for (int i = 0; i < ring.size(); i++) {
+            if (i > 0) json.append(",");
+            json.append("[").append(ring.get(i)[0]).append(",").append(ring.get(i)[1]).append("]");
+        }
+        json.append("]]},");
+        json.append("\"hazards\":").append(jsonArray(hazards)).append(",");
+        json.append("\"sources\":").append(jsonArray(sources)).append(",");
+        json.append("\"impacts\":").append(jsonArray(impacts)).append(",");
+        json.append("\"actions\":").append(jsonArray(selectedActions)).append(",");
+        json.append("\"headline\":").append(jsonString(event + " issued by Temecula Weather Service")).append(",");
+        json.append("\"description\":").append(jsonString(description())).append(",");
+        json.append("\"instruction\":").append(jsonString(String.join(" ", selectedActions))).append(",");
+        json.append("\"areas\":[]");
+        if (!isWatch()) {
+            json.append(",\"storm\":{");
+            json.append("\"observedAt\":").append(jsonString(((Date) observationTime.getValue()).toInstant().toString())).append(",");
+            json.append("\"location\":").append(jsonString(stormLocation.getText().trim())).append(",");
+            json.append("\"movementDirection\":").append(jsonString(movementDirection.getText().trim())).append(",");
+            json.append("\"movementMph\":").append(movementSpeed.getValue());
+            json.append("}");
+        }
+        json.append(",\"revision\":1}");
+        return json.toString();
+    }
+
+    private static String jsonArray(List<String> values) {
+        StringBuilder out = new StringBuilder("[");
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) out.append(",");
+            out.append(jsonString(values.get(i)));
+        }
+        return out.append("]").toString();
+    }
+
+    private static String jsonString(String value) {
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            switch (ch) {
+                case '\\' -> out.append("\\\\");
+                case '"' -> out.append("\\\"");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (ch < 0x20) out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+                    else out.append(ch);
+                }
+            }
+        }
+        return out.append("\"").toString();
     }
 
     private enum CardKind { HAZARD,SOURCE,IMPACT }
