@@ -35,6 +35,7 @@ public class Main {
         tabs.addTab("Radar", radar);
         tabs.addTab("History Archive", new HistoryArchiveView());
         tabs.addTab("Satellite", satellite);
+        tabs.addTab("Warnings", new WarningEditor(radar));
         tabs.addTab("Logger", new LoggerView());
         tabs.addTab("Settings", new SettingsView(frame));
 
