@@ -11,6 +11,18 @@ import java.util.zip.Inflater;
 
 final class Grib2 {
 
+    static Grib2 latLon(int nx, int ny, double lat1, double lon1, double dLat, double dLon) {
+        Grib2 g = new Grib2();
+        g.nx = nx;
+        g.ny = ny;
+        g.lat1 = lat1;
+        g.lon1 = lon1;
+        g.dLat = dLat;
+        g.dLon = dLon;
+        g.lambert = false;
+        return g;
+    }
+
     float[] values;
     int nx, ny;
 
