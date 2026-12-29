@@ -2288,6 +2288,18 @@ public class RadarView extends JPanel {
 
     public MapPanel map() { return map; }
 
+    /** Current individual radar sweep, or null while the national mosaic is selected. */
+    public RadarSweep currentRadarSweep() {
+        if (mosaic) return null;
+        int index = playback.getFrame();
+        return index >= 0 && index < sweeps.length ? sweeps[index] : null;
+    }
+
+    public String selectedRadarSite() {
+        RadarSweep sweep = currentRadarSweep();
+        return sweep == null ? "National Mosaic" : sweep.site;
+    }
+
     public boolean isDealiasing() { return SettingsStore.getBoolean("radar.dealias", false); }
 
     public void setDealiasing(boolean on) { SettingsStore.saveBoolean("radar.dealias", on); }
