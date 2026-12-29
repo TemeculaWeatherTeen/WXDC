@@ -1277,21 +1277,23 @@ public class MapPanel extends JPanel {
 
     private void drawAuthoringPolygon(GpuTexturePanel.Frame f) {
         if (authoringPolygon == null || authoringPolygon.size() < 2) return;
-        List<Float> values = new ArrayList<>();
-        for (double[] point : authoringPolygon) {
-            values.add((float) nx(point[1]));
-            values.add((float) ny(point[0]));
+        // Frame.lines uses GL_LINES, not a connected line strip. Submit every
+        // edge as its own start/end pair so no middle edge can disappear.
+        List<Float> edges = new ArrayList<>();
+        int count = authoringPolygon.size();
+        int edgeCount = count == 4 ? 4 : count - 1;
+        for (int i = 0; i < edgeCount; i++) {
+            double[] a = authoringPolygon.get(i);
+            double[] b = authoringPolygon.get((i + 1) % count);
+            edges.add((float) nx(a[1])); edges.add((float) ny(a[0]));
+            edges.add((float) nx(b[1])); edges.add((float) ny(b[0]));
         }
-        // While drawing, show only the edges the user has placed:
-        // point 1 -> 2 -> 3 -> 4. Close the ring only after point 4.
-        if (authoringPolygon.size() == 4) {
-            double[] first = authoringPolygon.get(0);
-            values.add((float) nx(first[1]));
-            values.add((float) ny(first[0]));
-        }
-        float[] line = new float[values.size()];
-        for (int i = 0; i < values.size(); i++) line[i] = values.get(i);
-        f.lines(line, 0xFFFFD54F, 3.2f, cx, cy, scale());
+        float[] segments = new float[edges.size()];
+        for (int i = 0; i < segments.length; i++) segments[i] = edges.get(i);
+        // Match the map's warning-overlay treatment: dark casing plus a crisp
+        // white center stroke. Keep it neutral rather than orange.
+        f.lines(segments, 0xE6000000, 5.0f, cx, cy, scale());
+        f.lines(segments, 0xFFFFFFFF, 2.4f, cx, cy, scale());
     }
 
     private void drawMarkers(GpuTexturePanel.Frame f, double dpi) {
