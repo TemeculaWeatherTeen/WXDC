@@ -41,7 +41,11 @@ public class WarningEditor extends JPanel {
     private final JPanel actionChecks = new JPanel();
     private final JTextArea preview = new JTextArea(12, 40);
     private final JLabel status = new JLabel("Draw a four-point warning polygon to begin.");
-    private final JButton draw = new JButton("Draw Polygon (4 points)");
+    private final JButton draw = new JButton("Draw 4-Point Polygon");
+    private final JButton undoPoint = new JButton("Undo Point");
+    private final JButton clearPolygonButton = new JButton("Clear Polygon");
+    private final JLabel polygonCount = new JLabel("0 / 4 points");
+    private boolean polygonDrawing = false;
     private final JTextField stormLocation = new JTextField(20);
     private final JTextField movementDirection = new JTextField("ENE", 6);
     private final JSpinner movementSpeed = new JSpinner(new SpinnerNumberModel(25,0,300,5));
@@ -61,8 +65,34 @@ public class WarningEditor extends JPanel {
         editor.setLayout(new BoxLayout(editor,BoxLayout.Y_AXIS));
 
         JLabel heading=new JLabel("Warning Editor");
-        heading.setForeground(Ui.TEXT); heading.setFont(heading.getFont().deriveFont(Font.BOLD,19f));
+        heading.setForeground(Ui.TEXT); heading.setFont(heading.getFont().deriveFont(Font.BOLD,20f));
+        heading.setAlignmentX(CENTER_ALIGNMENT);
         editor.add(heading); editor.add(Box.createVerticalStrut(10));
+
+        // Keep the polygon maker at the top of the editor so it is visible without
+        // scrolling through the warning fields.
+        JPanel polygonMaker = new JPanel(new BorderLayout(6,8));
+        polygonMaker.setBackground(new Color(32,42,54));
+        polygonMaker.setBorder(new CompoundBorder(new LineBorder(Ui.BORDER,1,true),new EmptyBorder(10,10,10,10)));
+        JLabel polygonHeading = new JLabel("WARNING AREA · POLYGON MAKER");
+        polygonHeading.setForeground(Ui.TEXT);
+        polygonHeading.setFont(polygonHeading.getFont().deriveFont(Font.BOLD,13f));
+        polygonMaker.add(polygonHeading,BorderLayout.NORTH);
+        JPanel polygonButtons = new JPanel(new GridLayout(1,3,6,0));
+        polygonButtons.setOpaque(false);
+        draw.setToolTipText("Click four corners on the map to create the warning area.");
+        undoPoint.setToolTipText("Remove the most recently placed polygon point.");
+        clearPolygonButton.setToolTipText("Remove all polygon points.");
+        polygonButtons.add(draw); polygonButtons.add(undoPoint); polygonButtons.add(clearPolygonButton);
+        polygonMaker.add(polygonButtons,BorderLayout.CENTER);
+        JPanel polygonInfo = new JPanel(new BorderLayout(6,0)); polygonInfo.setOpaque(false);
+        polygonCount.setForeground(Ui.TEXT);
+        status.setForeground(Ui.TEXT);
+        polygonInfo.add(polygonCount,BorderLayout.WEST);
+        polygonInfo.add(status,BorderLayout.CENTER);
+        polygonMaker.add(polygonInfo,BorderLayout.SOUTH);
+        polygonMaker.setAlignmentX(CENTER_ALIGNMENT);
+        editor.add(polygonMaker); editor.add(Box.createVerticalStrut(8));
 
         addSection(editor,"Warning Type");
         search.setMaximumSize(new Dimension(Integer.MAX_VALUE,28));
@@ -102,12 +132,30 @@ public class WarningEditor extends JPanel {
         mapPanel.add(mapTitle,BorderLayout.NORTH);
         map.setView(33.5,-117.15,7); map.setAttribution("WXDC · Temecula Weather Service independent warning workspace");
         mapPanel.add(map,BorderLayout.CENTER);
-        JPanel mapControls=new JPanel(new FlowLayout(FlowLayout.LEFT)); mapControls.setOpaque(false);
-        mapControls.add(draw); JButton clear=new JButton("Clear Polygon"); mapControls.add(clear); mapControls.add(status);
+        JPanel mapControls=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5)); mapControls.setOpaque(false);
+        JLabel mapHelp=new JLabel("Click four corners after selecting Draw 4-Point Polygon.");
+        mapHelp.setForeground(Ui.TEXT);
+        mapControls.add(mapHelp);
         mapPanel.add(mapControls,BorderLayout.SOUTH);
 
-        JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,new JScrollPane(editor),mapPanel);
-        split.setResizeWeight(.48); split.setContinuousLayout(true); add(split,BorderLayout.CENTER);
+        editor.setAlignmentX(CENTER_ALIGNMENT);
+        editor.setMaximumSize(new Dimension(560,Integer.MAX_VALUE));
+        JPanel editorHost = new JPanel(new GridBagLayout());
+        editorHost.setBackground(Ui.PANEL);
+        GridBagConstraints editorConstraints = new GridBagConstraints();
+        editorConstraints.gridx=0; editorConstraints.gridy=0; editorConstraints.weightx=1;
+        editorConstraints.fill=GridBagConstraints.HORIZONTAL; editorConstraints.anchor=GridBagConstraints.NORTH;
+        editorHost.add(editor,editorConstraints);
+        JScrollPane editorScroll = new JScrollPane(editorHost);
+        editorScroll.setBorder(null);
+        editorScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        editorScroll.getVerticalScrollBar().setUnitIncrement(18);
+        editorScroll.getViewport().setBackground(Ui.PANEL);
+
+        JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,editorScroll,mapPanel);
+        split.setResizeWeight(.40); split.setContinuousLayout(true);
+        split.setDividerLocation(440); split.setOneTouchExpandable(true);
+        add(split,BorderLayout.CENTER);
 
         search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
             public void insertUpdate(javax.swing.event.DocumentEvent e){filterEvents();}
@@ -120,7 +168,8 @@ public class WarningEditor extends JPanel {
         end.addChangeListener(e->validateTimes());
         for(JCheckBox cb:actionBoxes)cb.addActionListener(e->refreshPreview());
         draw.addActionListener(e->beginPolygon());
-        clear.addActionListener(e->clearPolygon());
+        undoPoint.addActionListener(e->undoPolygonPoint());
+        clearPolygonButton.addActionListener(e->clearPolygon());
         cancel.addActionListener(e->{clearPolygon();clearCards();status.setText("Draft cancelled.");});
         send.addActionListener(e->{
             if(!validateTimes())return;
@@ -129,6 +178,8 @@ public class WarningEditor extends JPanel {
         });
         javax.swing.Timer sync=new javax.swing.Timer(1200,e->syncRadar()); sync.start();
         syncRadar(); updateStormVisibility(); refreshPreview();
+        undoPoint.setEnabled(false);
+        clearPolygonButton.setEnabled(false);
     }
 
     private enum CardKind { HAZARD,SOURCE,IMPACT }
@@ -209,18 +260,100 @@ public class WarningEditor extends JPanel {
         mapTitle.setText("Warning polygon map · "+sweep.site+" · "+sweep.kind);
     }
     private void beginPolygon(){
-        polygon.clear();vertexModel.clear();map.setAuthoringPolygon(polygon);draw.setEnabled(false);
-        status.setText("Click map point 1 of 4.");
-        map.setMapClickListener(ll->{
-            if(polygon.size()>=4)return;polygon.add(ll);
-            vertexModel.addElement(String.format(Locale.ROOT,"%d. %.5f, %.5f",polygon.size(),ll[0],ll[1]));
-            map.setAuthoringPolygon(polygon);
-            if(polygon.size()==4){map.setMapClickListener(null);draw.setEnabled(true);status.setText("Polygon closed · four vertices captured.");}
-            else status.setText("Click map point "+(polygon.size()+1)+" of 4.");
-            refreshPreview();
-        });
+        polygon.clear();
+        vertexModel.clear();
+        polygonDrawing = true;
+        map.setAuthoringPolygon(polygon);
+        draw.setEnabled(false);
+        undoPoint.setEnabled(false);
+        clearPolygonButton.setEnabled(true);
+        updatePolygonStatus("Click map point 1 of 4.");
+        map.setMapClickListener(this::addPolygonPoint);
     }
-    private void clearPolygon(){map.setMapClickListener(null);polygon.clear();vertexModel.clear();map.setAuthoringPolygon(List.of());draw.setEnabled(true);status.setText("Polygon cleared.");refreshPreview();}
+    private void addPolygonPoint(double[] ll){
+        if(!polygonDrawing || polygon.size()>=4)return;
+        if(!polygon.isEmpty() && distanceSquared(polygon.get(polygon.size()-1),ll)<1.0e-10){
+            updatePolygonStatus("That point is too close to the previous point. Choose another spot.");
+            return;
+        }
+        if(polygon.size()==3 && wouldSelfIntersect(ll)){
+            updatePolygonStatus("That fourth point would cross an existing edge. Choose another point.");
+            return;
+        }
+        polygon.add(ll);
+        vertexModel.addElement(String.format(Locale.ROOT,"%d. %.5f, %.5f",polygon.size(),ll[0],ll[1]));
+        map.setAuthoringPolygon(polygon);
+        undoPoint.setEnabled(!polygon.isEmpty());
+        if(polygon.size()==4){
+            polygonDrawing=false;
+            map.setMapClickListener(null);
+            draw.setEnabled(true);
+            undoPoint.setEnabled(true);
+            updatePolygonStatus("Polygon complete · four edges connected · no crossings.");
+        } else {
+            updatePolygonStatus("Point "+polygon.size()+" placed · click point "+(polygon.size()+1)+" of 4.");
+        }
+        refreshPreview();
+    }
+    private static double distanceSquared(double[] a,double[] b){
+        double dx=a[1]-b[1],dy=a[0]-b[0];return dx*dx+dy*dy;
+    }
+    private boolean wouldSelfIntersect(double[] fourth){
+        double[] p1=polygon.get(0),p2=polygon.get(1),p3=polygon.get(2);
+        // Candidate edges are p3->p4 and p4->p1. Neither may cross
+        // either of the already-created non-adjacent edges.
+        return segmentsIntersect(p1,p2,p3,fourth) || segmentsIntersect(p2,p3,fourth,p1);
+    }
+    private static boolean segmentsIntersect(double[] a,double[] b,double[] c,double[] d){
+        double o1=orientation(a,b,c),o2=orientation(a,b,d);
+        double o3=orientation(c,d,a),o4=orientation(c,d,b);
+        double eps=1.0e-10;
+        if(Math.abs(o1)<eps && onSegment(a,b,c))return true;
+        if(Math.abs(o2)<eps && onSegment(a,b,d))return true;
+        if(Math.abs(o3)<eps && onSegment(c,d,a))return true;
+        if(Math.abs(o4)<eps && onSegment(c,d,b))return true;
+        return (o1>0)!=(o2>0) && (o3>0)!=(o4>0);
+    }
+    private static double orientation(double[] a,double[] b,double[] c){
+        double ax=a[1],ay=a[0],bx=b[1],by=b[0],cx=c[1],cy=c[0];
+        return (bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+    }
+    private static boolean onSegment(double[] a,double[] b,double[] p){
+        return p[1]>=Math.min(a[1],b[1])-1e-10 && p[1]<=Math.max(a[1],b[1])+1e-10
+            && p[0]>=Math.min(a[0],b[0])-1e-10 && p[0]<=Math.max(a[0],b[0])+1e-10;
+    }
+    private void undoPolygonPoint(){
+        if(polygon.isEmpty())return;
+        polygon.remove(polygon.size()-1);
+        vertexModel.clear();
+        for(int i=0;i<polygon.size();i++){
+            double[] p=polygon.get(i);
+            vertexModel.addElement(String.format(Locale.ROOT,"%d. %.5f, %.5f",i+1,p[0],p[1]));
+        }
+        polygonDrawing=true;
+        draw.setEnabled(false);
+        map.setAuthoringPolygon(polygon);
+        map.setMapClickListener(this::addPolygonPoint);
+        undoPoint.setEnabled(!polygon.isEmpty());
+        updatePolygonStatus("Point removed · click map point "+(polygon.size()+1)+" of 4.");
+        refreshPreview();
+    }
+    private void updatePolygonStatus(String message){
+        polygonCount.setText(polygon.size()+" / 4 points");
+        status.setText(message);
+    }
+    private void clearPolygon(){
+        polygonDrawing=false;
+        map.setMapClickListener(null);
+        polygon.clear();
+        vertexModel.clear();
+        map.setAuthoringPolygon(List.of());
+        draw.setEnabled(true);
+        undoPoint.setEnabled(false);
+        clearPolygonButton.setEnabled(false);
+        updatePolygonStatus("Polygon cleared · ready to draw.");
+        refreshPreview();
+    }
     private String joined(List<String> values){if(values.isEmpty())return "";if(values.size()==1)return values.get(0);if(values.size()==2)return values.get(0)+" and "+values.get(1);return String.join(", ",values.subList(0,values.size()-1))+", and "+values.get(values.size()-1);}
     private String description(){
         String e=(String)event.getSelectedItem();StringBuilder b=new StringBuilder();
