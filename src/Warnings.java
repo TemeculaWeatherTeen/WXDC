@@ -107,6 +107,9 @@ final class Warnings {
         }
 
         boolean activeAt(Instant t) {
+            // Radar frames lag real time, so judge a live unofficial warning by the clock on recent frames.
+            Instant now = Instant.now();
+            if (event.startsWith("UNOFFICIAL") && Duration.between(t, now).toMinutes() < 30) t = now;
             return (onset == null || !t.isBefore(onset)) && (ends == null || t.isBefore(ends));
         }
 
@@ -151,11 +154,16 @@ final class Warnings {
         return out;
     }
 
+    /** Active warnings from the independent Temecula Weather Service feed. Not NWS products. */
+    static List<Alert> fetchUnofficial() throws IOException, InterruptedException {
+        return parse(get("https://warnings.temeculaweatherservice.com/geojson/v1/warnings.geojson"));
+    }
+
     private static List<Alert> fetchNws(Instant from, Instant to) throws IOException, InterruptedException {
 
         String url = from != null && to != null
                 ? "https://api.weather.gov/alerts?start=" + stamp(from) + "&end=" + stamp(to)
-                        + "&status=actual&message_type=alert,update"
+                + "&status=actual&message_type=alert,update"
                 : "https://api.weather.gov/alerts/active?status=actual&message_type=alert,update";
         List<Alert> out = new ArrayList<>();
         for (int page = 0; page < 20 && url != null; page++) {
@@ -313,6 +321,9 @@ final class Warnings {
             Object properties = feature.get("properties");
             String event = properties instanceof Map ? string(((Map<?, ?>) properties).get("event")) : null;
             Category category = categoryOf(event);
+            boolean unofficial = properties instanceof Map
+                    && "Temecula Weather Service".equals(string(((Map<?, ?>) properties).get("sender")));
+            if (category == null && unofficial) category = Category.SPECIAL;
             if (category == null) continue;
             Object geometry = feature.get("geometry");
             List<double[]> rings = new ArrayList<>();
@@ -334,11 +345,16 @@ final class Warnings {
                 if (ends == null && props != null) ends = instant(props.get("expires"));
                 Map<?, ?> params = props != null && props.get("parameters") instanceof Map
                         ? (Map<?, ?>) props.get("parameters") : null;
-                out.add(new Alert(category, event,
+                List<String> info = details(params);
+                if (unofficial) {
+                    info = new ArrayList<>();
+                    if (props.get("hazards") instanceof List) for (Object h : (List<?>) props.get("hazards")) info.add(String.valueOf(h));
+                }
+                out.add(new Alert(category, unofficial ? "UNOFFICIAL (TWS)" + ("Actual".equals(string(props.get("status"))) ? "" : " TEST") + ": " + event : event,
                         props == null ? null : string(props.get("headline")),
                         props == null ? null : string(props.get("description")),
                         props == null ? null : string(props.get("instruction")),
-                        details(params), rings, onset, ends, null));
+                        info, rings, onset, ends, null));
             }
         }
         return out;

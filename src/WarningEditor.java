@@ -62,6 +62,30 @@ public class WarningEditor extends JPanel {
     private final List<JCheckBox> actionBoxes = new ArrayList<>();
     private final List<String> hazards = new ArrayList<>(), sources = new ArrayList<>(), impacts = new ArrayList<>();
     private JLabel mapTitle;
+    private final JComboBox<String> alertStatus = new JComboBox<>(new String[]{"Test","Actual","Exercise"});
+    private final JComboBox<String> duration = new JComboBox<>(new String[]{"15","30","45","60","90","120"});
+    private final JComboBox<String> stormType = new JComboBox<>(new String[]{"a storm was located","a line of storms was located","a cluster of storms was located"});
+    private final JComboBox<String> basis = new JComboBox<>(new String[]{"None","Radar indicated","Weather spotters","Law enforcement","Public report","Buoy observed"});
+    private final JComboBox<String> damageTag = new JComboBox<>(new String[]{"None","Considerable","Destructive","Catastrophic"});
+    private final JSpinner windGust = new JSpinner(new SpinnerNumberModel(0,0,250,5));
+    private final JSpinner hailSize = new JSpinner(new SpinnerNumberModel(0.0,0.0,6.0,0.25));
+    private final JCheckBox stationary = new JCheckBox("Stationary storm");
+    private final JCheckBox tornadoPossible = new JCheckBox("Tornado possible");
+    private final JCheckBox waterspoutPossible = new JCheckBox("Waterspouts possible");
+
+    private List<String> allHazards(){
+        List<String> out=new ArrayList<>(hazards);
+        int wind=((Number)windGust.getValue()).intValue(); double hail=((Number)hailSize.getValue()).doubleValue();
+        if(wind>0)out.add("Wind gusts of "+wind+" mph");
+        if(hail>0)out.add("Hail up to "+hail+" inches in diameter");
+        return out;
+    }
+    private List<String> allSources(){
+        List<String> out=new ArrayList<>(sources);
+        String picked=(String)basis.getSelectedItem();
+        if(!"None".equals(picked)&&out.stream().noneMatch(picked::equalsIgnoreCase))out.add(picked);
+        return out;
+    }
 
     public WarningEditor() {
         super(new BorderLayout(6,6));
@@ -114,6 +138,8 @@ public class WarningEditor extends JPanel {
         eventScroll.setBorder(new LineBorder(Ui.BORDER));
         addRow(typeBody,eventScroll);
         JPanel timing = form();
+        addField(timing,"Status",alertStatus);
+        alertStatus.addActionListener(e->refreshPreview());
         addField(timing,"Threat",threat);
         addField(timing,"Start (PT)",start);
         addField(timing,"End (PT)",end);
@@ -144,6 +170,33 @@ public class WarningEditor extends JPanel {
         addField(storm,"Speed (mph)",movementSpeed);
         addSection(editor,"Storm details (warnings only)",storm,false);
 
+        JPanel gen = form();
+        duration.setSelectedItem("60");
+        addField(gen,"Duration (min)",duration);
+        addField(gen,"Storm type",stormType);
+        addField(gen,"Basis",basis);
+        addField(gen,"Wind (mph)",windGust);
+        addField(gen,"Hail (in)",hailSize);
+        addField(gen,"Damage threat",damageTag);
+        JPanel genBody=column();
+        addRow(genBody,gen);
+        for(JCheckBox cb:new JCheckBox[]{stationary,tornadoPossible,waterspoutPossible}){
+            cb.setOpaque(false); cb.setForeground(Ui.TEXT); addRow(genBody,cb);
+            cb.addActionListener(e->refreshPreview());
+        }
+        addSection(editor,"WarnGen options",genBody,true);
+        duration.addActionListener(e->{
+            long from=start.isNow()?System.currentTimeMillis():((Date)start.getValue()).getTime();
+            end.setValue(new Date(from+Long.parseLong((String)duration.getSelectedItem())*60_000));
+            refreshPreview();
+        });
+        for(JComboBox<?> c:new JComboBox<?>[]{stormType,basis,damageTag})c.addActionListener(e->refreshPreview());
+        windGust.addChangeListener(e->refreshPreview());
+        hailSize.addChangeListener(e->refreshPreview());
+        movementSpeed.addChangeListener(e->refreshPreview());
+        stationary.addActionListener(e->updateStormVisibility());
+
+        stormLocation.addActionListener(e->refreshPreview());
         preview.setEditable(false); preview.setLineWrap(true); preview.setWrapStyleWord(true);
         preview.setFont(preview.getFont().deriveFont(11f));
         addSection(editor,"Description preview",new JScrollPane(preview),false);
@@ -211,12 +264,13 @@ public class WarningEditor extends JPanel {
                     "Warning area required", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        if (hazards.isEmpty() || sources.isEmpty()) {
+        if (allHazards().isEmpty() || allSources().isEmpty()) {
             JOptionPane.showMessageDialog(this, "Add at least one hazard and one source before sending.",
                     "Warning details required", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
+        if (looking) { status.setText("Still looking up places. Try again in a moment."); return; }
         String payload = buildPublisherPayload();
         sendButton.setEnabled(false);
         status.setText("Sending warning to local publisher...");
@@ -259,7 +313,7 @@ public class WarningEditor extends JPanel {
         json.append("\"id\":").append(jsonString(id)).append(",");
         json.append("\"sender\":\"Temecula Weather Service\",");
         json.append("\"event\":").append(jsonString(event)).append(",");
-        json.append("\"status\":\"Actual\",\"messageType\":\"Alert\",");
+        json.append("\"status\":").append(jsonString((String)alertStatus.getSelectedItem())).append(",\"messageType\":\"Alert\",");
         json.append("\"sent\":").append(jsonString(now.toString())).append(",");
         json.append("\"effective\":").append(jsonString(effective.toString())).append(",");
         json.append("\"expires\":").append(jsonString(expires.toString())).append(",");
@@ -271,20 +325,20 @@ public class WarningEditor extends JPanel {
             json.append("[").append(ring.get(i)[0]).append(",").append(ring.get(i)[1]).append("]");
         }
         json.append("]]},");
-        json.append("\"hazards\":").append(jsonArray(hazards)).append(",");
-        json.append("\"sources\":").append(jsonArray(sources)).append(",");
+        json.append("\"hazards\":").append(jsonArray(allHazards())).append(",");
+        json.append("\"sources\":").append(jsonArray(allSources())).append(",");
         json.append("\"impacts\":").append(jsonArray(impacts)).append(",");
-        json.append("\"actions\":").append(jsonArray(selectedActions)).append(",");
-        json.append("\"headline\":").append(jsonString(event + " issued by Temecula Weather Service")).append(",");
+        json.append("\"actions\":").append(jsonArray(isMarine() ? List.of(MARINE_ACTION) : selectedActions)).append(",");
+        json.append("\"headline\":").append(jsonString(("Actual".equals(alertStatus.getSelectedItem())?"":"TEST - ") + event + " issued by Temecula Weather Service")).append(",");
         json.append("\"description\":").append(jsonString(description())).append(",");
-        json.append("\"instruction\":").append(jsonString(String.join(" ", selectedActions))).append(",");
+        json.append("\"instruction\":").append(jsonString((isMarine() ? MARINE_ACTION : String.join(" ", selectedActions)))).append(",");
         json.append("\"areas\":[]");
         if (!isWatch()) {
             json.append(",\"storm\":{");
             json.append("\"observedAt\":").append(jsonString(((Date) observationTime.getValue()).toInstant().toString())).append(",");
-            json.append("\"location\":").append(jsonString(stormLocation.getText().trim())).append(",");
+            json.append("\"location\":").append(jsonString(locationText())).append(",");
             json.append("\"movementDirection\":").append(jsonString(movementDirection.getText().trim())).append(",");
-            json.append("\"movementMph\":").append(movementSpeed.getValue());
+            json.append("\"movementMph\":").append(stationary.isSelected()?0:movementSpeed.getValue());
             json.append("}");
         }
         json.append(",\"revision\":1}");
@@ -386,7 +440,7 @@ public class WarningEditor extends JPanel {
     private boolean isWatch(){return selectedEvent().endsWith("Watch");}
     private void updateStormVisibility(){
         boolean show=!isWatch();
-        stormLocation.setEnabled(show);movementDirection.setEnabled(show);movementSpeed.setEnabled(show);observationTime.setEnabled(show);
+        stormLocation.setEnabled(show);movementDirection.setEnabled(show&&!stationary.isSelected());movementSpeed.setEnabled(show&&!stationary.isSelected());observationTime.setEnabled(show);
         refreshPreview();
     }
     private void showAddDialog(String[] choices,CardKind kind){
@@ -432,7 +486,9 @@ public class WarningEditor extends JPanel {
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height));
         panel.add(card);panel.revalidate();panel.repaint();
     }
-    private void clearCards(){hazards.clear();sources.clear();impacts.clear();hazardCards.removeAll();sourceCards.removeAll();impactCards.removeAll();for(JCheckBox b:actionBoxes)b.setSelected(false);refreshPreview();}
+    private void clearCards(){hazards.clear();sources.clear();impacts.clear();hazardCards.removeAll();sourceCards.removeAll();impactCards.removeAll();for(JCheckBox b:actionBoxes)b.setSelected(false);
+        basis.setSelectedIndex(0);damageTag.setSelectedIndex(0);stormType.setSelectedIndex(0);windGust.setValue(0);hailSize.setValue(0.0);
+        stationary.setSelected(false);tornadoPossible.setSelected(false);waterspoutPossible.setSelected(false);updateStormVisibility();}
     private boolean validateTimes(){
         Instant a=((Date)start.getValue()).toInstant(),b=((Date)end.getValue()).toInstant(),now=Instant.now();
         refreshPreview();
@@ -545,30 +601,106 @@ public class WarningEditor extends JPanel {
     private String joined(List<String> values){if(values.isEmpty())return "";if(values.size()==1)return values.get(0);if(values.size()==2)return values.get(0)+" and "+values.get(1);return String.join(", ",values.subList(0,values.size()-1))+", and "+values.get(values.size()-1);}
     private String description(){
         String e=selectedEvent();StringBuilder b=new StringBuilder();
+        b.append("UNOFFICIAL - not a National Weather Service product\n\n");
+        if(!"Actual".equals(alertStatus.getSelectedItem()))b.append("THIS IS A TEST. NO ACTION IS REQUIRED.\n\n");
         b.append(e).append("\nTemecula Weather Service\n").append(DateTimeFormatter.ofPattern("MMMM d, yyyy 'at' h:mm a z").withZone(PACIFIC).format(Instant.now())).append("\n\n");
-        b.append("The Temecula Weather Service has issued a\n\n* ").append(e).append(" for...\n  [Affected counties, cities, and areas]\n\n");
+        b.append("The Temecula Weather Service has issued a\n\n* ").append(e).append(" for...\n  "+areaText(8)+"\n\n");
         b.append("* Until ").append(DateTimeFormatter.ofPattern("h:mm a z 'on' MMMM d").withZone(PACIFIC).format(((Date)end.getValue()).toInstant())).append(".\n\n");
         if(!isWatch()){
             b.append("* At ").append(DateTimeFormatter.ofPattern("h:mm a z").withZone(PACIFIC).format(((Date)observationTime.getValue()).toInstant()))
-                    .append(", a storm was located near ").append(stormLocation.getText().isBlank()?"[location]":stormLocation.getText().trim())
-                    .append(", moving ").append(movementDirection.getText().trim()).append(" at ").append(movementSpeed.getValue()).append(" mph.\n\n");
+                    .append(", ").append(stormType.getSelectedItem()).append(" near ").append(locationText())
+                    .append(", ").append(motionText()).append(".\n\n");
         }
-        if(!hazards.isEmpty())b.append("HAZARD... ").append(joined(hazards)).append(".\n\n");
-        if(!sources.isEmpty())b.append("SOURCE... ").append(joined(sources)).append(".\n\n");
-        if(!impacts.isEmpty())b.append("IMPACT... Damage to ").append(joined(impacts)).append(" is expected. Flying debris may be dangerous.\n\n");
-        b.append("* Locations impacted include...\n  [Cities, towns, neighborhoods, highways, airports, schools, and landmarks]\n\n");
+        if(!allHazards().isEmpty())b.append("HAZARD... ").append(joined(allHazards())).append(".\n\n");
+        if(!allSources().isEmpty())b.append("SOURCE... ").append(joined(allSources())).append(".\n\n");
+        if(!impacts.isEmpty()&&e.contains("Marine"))b.append("IMPACT... Hazardous conditions for ").append(joined(impacts).toLowerCase(Locale.ROOT)).append(".\n\n");
+        else if(!impacts.isEmpty())b.append("IMPACT... Damage to ").append(joined(impacts)).append(" is expected. Flying debris may be dangerous.\n\n");
+        if(!"None".equals(damageTag.getSelectedItem()))b.append("DAMAGE THREAT... ").append(damageTag.getSelectedItem()).append("\n\n");
+        if(tornadoPossible.isSelected())b.append("TORNADO... Possible\n\n");
+        if(waterspoutPossible.isSelected())b.append("WATERSPOUT... Possible\n\n");
+        if(isMarine()&&impacts.isEmpty())b.append("IMPACT... Boaters can expect sudden strong winds and higher waves, which could overturn small vessels.\n\n");
+        b.append("* Locations impacted include...\n  "+areaText(25)+"\n\n");
         List<String> selected=new ArrayList<>();for(JCheckBox cb:actionBoxes)if(cb.isSelected())selected.add((String)cb.getClientProperty(FULL_TEXT));
+        if(isMarine()){selected.clear();selected.add(MARINE_ACTION);}
         if(!selected.isEmpty()){b.append("PRECAUTIONARY/PREPAREDNESS ACTIONS...\n\n");for(String a:selected)b.append(a).append("\n\n");}
         b.append("&&\n\n");
         if(!isWatch()){
-            b.append("LAT...LON [polygon coordinates]\n");
-            b.append("TIME...MOT...LOC [storm time, movement, and location]\n");
-            if(hazards.stream().anyMatch(x->x.toLowerCase(Locale.ROOT).contains("hail"))){b.append("HAIL THREAT... [Radar indicated / Observed]\n");b.append("MAX HAIL SIZE... [size]\n");}
-            if(hazards.stream().anyMatch(x->x.toLowerCase(Locale.ROOT).contains("wind"))){b.append("WIND THREAT... [Radar indicated / Observed]\n");b.append("MAX WIND GUST... [speed] MPH\n");}
-        } else b.append("LAT...LON [polygon coordinates]\n");
-        b.append("\n$$");return b.toString();
+            b.append("LAT...LON ").append(latLonText()).append("\n");
+            b.append("TIME...MOT...LOC ").append(DateTimeFormatter.ofPattern("HHmm'Z'").withZone(ZoneOffset.UTC).format(((Date)observationTime.getValue()).toInstant()))
+                    .append(", ").append(motionText()).append(", near ").append(locationText()).append("\n");
+            String threatSource=allSources().stream().anyMatch(x->x.toLowerCase(Locale.ROOT).matches(".*(observed|spotter|report|public|law enforcement).*"))?"Observed":"Radar indicated";
+            if(allHazards().stream().anyMatch(x->x.toLowerCase(Locale.ROOT).contains("hail"))){b.append("HAIL THREAT... ").append(threatSource).append("\n");b.append("MAX HAIL SIZE... ").append(measure("hail","([0-9.]+ ?(in\\b|inch(es)?))")).append("\n");}
+            if(allHazards().stream().anyMatch(x->x.toLowerCase(Locale.ROOT).contains("wind"))){b.append("WIND THREAT... ").append(threatSource).append("\n");b.append("MAX WIND GUST... ").append(measure("wind","([0-9]+) ?mph")).append(" MPH\n");}
+        } else b.append("LAT...LON ").append(latLonText()).append("\n");
+        b.append("\n$$");
+        if(!isMarine())return b.toString();
+        return marineUnits(b.toString()).replaceAll("MAX WIND GUST\\.\\.\\. ([0-9]+) MPH",
+                "MAX WIND GUST... "+knots(number(measure("wind","([0-9]+) ?mph")))+" KT");
     }
-    private void refreshPreview(){if(preview!=null){preview.setText(description());preview.setCaretPosition(0);}}
+    private PlaceLookup.Result found=new PlaceLookup.Result();
+    private String foundFor="";
+    private boolean looking=false;
+    private void lookUpPlaces(){
+        String key=latLonText();
+        if(polygon.size()!=4||key.equals(foundFor))return;
+        foundFor=key; found=new PlaceLookup.Result(); looking=true;
+        List<double[]> copy=new ArrayList<>(polygon);
+        Thread t=new Thread(()->{
+            PlaceLookup.Result r=PlaceLookup.find(copy);
+            SwingUtilities.invokeLater(()->{
+                if(!key.equals(foundFor))return;
+                found=r; looking=false;
+                status.setText(r.failed?"Some place lookups failed. Check the preview.":"Places loaded.");
+                if(isMarine()&&knots(number(measure("wind","([0-9]+) ?mph")))<34)status.setText(status.getText()+" Note: wind is under 34 knots.");
+                refreshPreview();
+            });
+        },"WXDC-place-lookup");
+        t.setDaemon(true); t.start();
+    }
+    private String locationText(){
+        String typed=stormLocation.getText().trim();
+        if(!typed.isEmpty())return typed;
+        return found.near.isEmpty()?"[location]":found.near;
+    }
+    private static final String MARINE_ACTION="Move to safe harbor immediately. Gusty winds and higher waves can capsize or damage vessels. Wear a life jacket and stay below deck if possible.";
+    private boolean isMarine(){return selectedEvent().contains("Marine");}
+    private static long knots(double mph){return Math.round(mph*0.868976);}
+    /** Rewrites mph and miles as knots and nautical miles for marine text. */
+    private String marineUnits(String text){
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("([0-9]+) (mph|miles)").matcher(text);
+        StringBuilder out=new StringBuilder();
+        while(m.find())m.appendReplacement(out,knots(Double.parseDouble(m.group(1)))+(m.group(2).equals("mph")?" knots":" nautical miles"));
+        m.appendTail(out);
+        return out.toString();
+    }
+    private static double number(String s){try{return Double.parseDouble(s);}catch(NumberFormatException x){return 0;}}
+    private String areaText(int limit){
+        if(polygon.size()!=4)return "[draw a polygon]";
+        if(looking)return "[looking up places...]";
+        List<String> online=limit<10?found.areas:found.places;
+        List<String> names=online.isEmpty()?BaseMap.citiesIn(polygon,limit):online.subList(0,Math.min(limit,online.size()));
+        return names.isEmpty()?(isMarine()?"open waters within the warning polygon":"the area within the warning polygon"):joined(names);
+    }
+    private String motionText(){
+        int mph=stationary.isSelected()?0:((Number)movementSpeed.getValue()).intValue();
+        return mph==0?"stationary":"moving "+movementDirection.getText().trim()+" at "+mph+" mph";
+    }
+    private String latLonText(){
+        if(polygon.size()!=4)return "[draw a polygon]";
+        StringBuilder out=new StringBuilder();
+        for(double[] p:polygon)out.append(String.format(Locale.ROOT,"%d %d ",Math.round(Math.abs(p[0])*100),Math.round(Math.abs(p[1])*100)));
+        return out.toString().trim();
+    }
+    private String measure(String hazard,String regex){
+        for(String h:allHazards()){
+            String x=h.toLowerCase(Locale.ROOT);
+            if(!x.contains(hazard))continue;
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile(regex).matcher(x);
+            if(m.find())return m.group(1);
+        }
+        return "[not specified]";
+    }
+    private void refreshPreview(){lookUpPlaces();if(preview!=null){preview.setText(description());preview.setCaretPosition(0);}}
     /** Keeps the form exactly as wide as its scroll pane, so nothing is cut off sideways. */
     private static final class WidthTrackingPanel extends JPanel implements Scrollable {
         public Dimension getPreferredScrollableViewportSize(){return getPreferredSize();}

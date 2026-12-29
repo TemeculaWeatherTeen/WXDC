@@ -85,6 +85,21 @@ final class BaseMap {
         throw new FileNotFoundException("map.dat was not found. Put it in " + new File("").getAbsolutePath());
     }
 
+    /** Cities inside a polygon of {lat, lon} points, largest first. */
+    static List<String> citiesIn(List<double[]> polygon, int limit) {
+        java.awt.geom.Path2D.Double shape = new java.awt.geom.Path2D.Double();
+        for (double[] p : polygon) {
+            if (shape.getCurrentPoint() == null) shape.moveTo(nx(p[1]), ny(p[0]));
+            else shape.lineTo(nx(p[1]), ny(p[0]));
+        }
+        List<City> inside = new ArrayList<>();
+        for (City c : CITIES) if (shape.contains(c.x, c.y)) inside.add(c);
+        inside.sort((a, b) -> Integer.compare(b.population, a.population));
+        List<String> names = new ArrayList<>();
+        for (City c : inside.subList(0, Math.min(limit, inside.size()))) names.add(c.name);
+        return names;
+    }
+
     private static double nx(double lon) { return (lon + 180) / 360; }
 
     private static double ny(double lat) {

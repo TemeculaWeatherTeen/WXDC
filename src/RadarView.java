@@ -191,6 +191,8 @@ public class RadarView extends JPanel {
                     "Tilt 1 (lowest)", "Tilt 2", "Tilt 3", "Tilt 4"
             });
     private final JCheckBox warningsBox = new JCheckBox("Warnings");
+    private final JCheckBox unofficialBox = new JCheckBox("Unofficial warnings (TWS)");
+    private boolean anyWarnings() { return warningsBox.isSelected() || unofficialBox.isSelected(); }
     private final JCheckBox stormTracksBox = new JCheckBox("Storm tracks");
     private final JCheckBox severeWeatherBox = new JCheckBox("Severe weather data");
     private final JToggleButton tvsButton = new JToggleButton();
@@ -526,10 +528,20 @@ public class RadarView extends JPanel {
                 + "green flood, blue special weather statement");
         warningsBox.addActionListener(e -> {
             SettingsStore.saveBoolean("radar.warnings", warningsBox.isSelected());
-            for (MapPanel p : paneMaps) p.setWarningsOn(warningsBox.isSelected());
-            if (warningsBox.isSelected()) fetchWarnings();
+            for (MapPanel p : paneMaps) p.setWarningsOn(anyWarnings());
+            if (anyWarnings()) fetchWarnings();
         });
         sidebar.add(warningsBox);
+        unofficialBox.setSelected(SettingsStore.getBoolean("radar.unofficialWarnings", false));
+        unofficialBox.setAlignmentX(Component.CENTER_ALIGNMENT);
+        unofficialBox.setToolTipText("Temecula Weather Service warnings. Independent, not from the NWS.");
+        unofficialBox.addActionListener(e -> {
+            SettingsStore.saveBoolean("radar.unofficialWarnings", unofficialBox.isSelected());
+            for (MapPanel p : paneMaps) { p.setWarnings(null); p.setWarningsOn(anyWarnings()); }
+            if (anyWarnings()) fetchWarnings();
+        });
+        sidebar.add(unofficialBox);
+        new javax.swing.Timer(60_000, e -> { if (unofficialBox.isSelected()) fetchWarnings(); }).start();
         warningsProgress.setIndeterminate(true);
         warningsProgress.setStringPainted(false);
         warningsProgress.setMaximumSize(new Dimension(280, 10));
@@ -581,13 +593,13 @@ public class RadarView extends JPanel {
         sidebar.add(note);
         sidebar.add(Box.createVerticalGlue());
 
-        for (MapPanel p : paneMaps) p.setWarningsOn(warningsBox.isSelected());
-        if (warningsBox.isSelected()) fetchWarnings();
+        for (MapPanel p : paneMaps) p.setWarningsOn(anyWarnings());
+        if (anyWarnings()) fetchWarnings();
         if (severeWeatherBox.isSelected()) fetchSevereWeather();
         if (lightningBox.isSelected()) fetchLightning();
 
         javax.swing.Timer warningsTimer = new javax.swing.Timer(5 * 60_000, e -> {
-            if (warningsBox.isSelected()) fetchWarnings();
+            if (anyWarnings()) fetchWarnings();
         });
         warningsTimer.start();
 
@@ -1170,7 +1182,7 @@ public class RadarView extends JPanel {
         pane.panel.setRadar(s);
         pane.panel.setCaption(String.format(
                 "%s · %s · %.1f° · %s", s.site, pane.productName, s.elevation, CLOCK.format(s.time)));
-        if (warningsBox.isSelected() && i < pane.times.size()) pane.panel.setWarningsAt(pane.times.get(i));
+        if (anyWarnings() && i < pane.times.size()) pane.panel.setWarningsAt(pane.times.get(i));
         pane.panel.setStormTracks(shownStormTracks);
     }
 
@@ -1338,7 +1350,7 @@ public class RadarView extends JPanel {
         map.setRadarLoop(loop);
 
         rememberLoaded(id, until, level2, product.name, tilt);
-        if (warningsBox.isSelected()) fetchWarnings();
+        if (anyWarnings()) fetchWarnings();
         if (sweeps[frame] == null) {
             frame = sweeps.length - 1;
             while (frame > 0 && sweeps[frame] == null) frame--;
@@ -1493,7 +1505,7 @@ public class RadarView extends JPanel {
         playback.setFrames(n, initialIndex(times, level2, product.name, tilt),
                 i -> CLOCK.format(labels.get(i)));
 
-        if (warningsBox.isSelected()) fetchWarnings();
+        if (anyWarnings()) fetchWarnings();
 
         map.setCaption(id + " · loading " + product.name + "...");
 
@@ -1661,7 +1673,7 @@ public class RadarView extends JPanel {
     }
 
     private void loadNceiFrames(List<RadarSource.Scan> scans, String id, double lat, double lon,
-                                  Product product, int tilt, Instant until, int gen) {
+                                Product product, int tilt, Instant until, int gen) {
         map.setCaption(id + " · loading NCEI archive " + product.name + "...");
         playback.setProgress(0);
 
@@ -1754,7 +1766,7 @@ public class RadarView extends JPanel {
                 playback.setFrames(sweeps.length, initial, i -> CLOCK.format(labels.get(i)));
                 playback.setProgress(100);
                 map.setRadarLoop(new ArrayList<>(picked));
-                if (warningsBox.isSelected()) fetchWarnings();
+                if (anyWarnings()) fetchWarnings();
                 showFrame(initial);
             });
         }));
@@ -1877,7 +1889,7 @@ public class RadarView extends JPanel {
                                 && levelBox.getSelectedIndex() == (level2 ? 1 : 0)
                                 && tiltBox.getSelectedIndex() == tilt
                                 && Objects.equals(((Product) productBox.getSelectedItem()) == null ? ""
-                                        : ((Product) productBox.getSelectedItem()).name, productName)) {
+                                : ((Product) productBox.getSelectedItem()).name, productName)) {
                             System.out.println("[WXDC live] new radar data " + newest + " > " + displayedLatest
                                     + "; refreshing frames");
                             if (!times.isEmpty()) {
@@ -2074,10 +2086,25 @@ public class RadarView extends JPanel {
 
     private void fetchWarnings(Instant from, Instant to) {
         pool.submit(() -> {
-            List<Warnings.Alert> alerts;
-            try {
-                alerts = Warnings.fetch(from, to);
-            } catch (Exception ignored) {
+            List<Warnings.Alert> alerts = new java.util.ArrayList<>();
+            boolean loaded = false;
+            if (warningsBox.isSelected()) {
+                try { alerts.addAll(Warnings.fetch(from, to)); loaded = true; } catch (Exception ignored) { }
+            }
+            if (unofficialBox.isSelected()) {
+                String label;
+                try {
+                    List<Warnings.Alert> mine = Warnings.fetchUnofficial();
+                    alerts.addAll(mine); loaded = true;
+                    label = "Unofficial warnings (TWS): " + mine.size();
+                } catch (Exception ex) {
+                    label = "Unofficial warnings (TWS): failed";
+                    System.err.println("TWS warnings: " + ex);
+                }
+                String shown = label;
+                SwingUtilities.invokeLater(() -> unofficialBox.setText(shown));
+            }
+            if (!loaded) {
                 SwingUtilities.invokeLater(() -> warningsProgress.setVisible(false));
                 return;
             }
@@ -2089,7 +2116,7 @@ public class RadarView extends JPanel {
 
             SwingUtilities.invokeLater(() -> {
                 warningsProgress.setVisible(false);
-                if (!warningsBox.isSelected()) return;
+                if (!anyWarnings()) return;
                 for (MapPanel p : paneMaps) p.setWarnings(result);
             });
         });
@@ -2114,7 +2141,7 @@ public class RadarView extends JPanel {
             setLightningAll(null);
             if (i < 0 || i >= times.size()) return;
 
-            if (warningsBox.isSelected()) map.setWarningsAt(times.get(i));
+            if (anyWarnings()) map.setWarningsAt(times.get(i));
 
             map.setCaption(
                     "National Mosaic · MRMS Composite Reflectivity · "
@@ -2142,7 +2169,7 @@ public class RadarView extends JPanel {
         if (loadedProduct != null && i < times.size())
             rememberViewedTime(loadedLevel2, loadedProduct, loadedTilt, times.get(i), false);
 
-        if (warningsBox.isSelected() && i < times.size()) map.setWarningsAt(times.get(i));
+        if (anyWarnings() && i < times.size()) map.setWarningsAt(times.get(i));
         show(sweeps[i], ((Product) productBox.getSelectedItem()).name);
         applyStormTracks(i);
         applySevereWeather(i);
@@ -2209,7 +2236,7 @@ public class RadarView extends JPanel {
         playback.setFrames(n, n - 1, i -> CLOCK.format(labels.get(i)));
         showFrame(n - 1);
 
-        if (warningsBox.isSelected()) fetchWarnings();
+        if (anyWarnings()) fetchWarnings();
 
         long memory = Runtime.getRuntime().maxMemory();
         int threads = (int) Math.max(1, Math.min(3, memory / 700_000_000L));
@@ -2371,7 +2398,7 @@ public class RadarView extends JPanel {
 
                     show(result, result.kind.toString().replace('_', ' '));
 
-                    if (warningsBox.isSelected()) {
+                    if (anyWarnings()) {
                         map.setWarningsAt(result.time);
                         fetchWarnings(result.time.minusSeconds(3600), result.time.plusSeconds(3600));
                     }
