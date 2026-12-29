@@ -15,7 +15,7 @@ public class WarningEditor extends JPanel {
         "Flash Flood Warning","Special Weather Statement","Blowing Dust Advisory","Wind Advisory",
         "High Wind Watch","Tornado Watch","Severe Thunderstorm Watch","Flood Watch","Blizzard Watch"
     };
-    private static final String[] THREATS = {"None","Minor","Moderate","Severe","Extreme","Devastating","Catastrophic","Life-Threatening"};
+    private static final String[] THREATS = {"None","Minor","Moderate","Severe","Extreme","Devastating","Catastrophic","Life-threatening"};
     private static final String[] HAZARDS = {"Wind Gusts of XX MPH","Hail up to XX inches in diameter","Possible tornado","Custom Message"};
     private static final String[] SOURCES = {"Radar indicated","Trained weather spotters","Law enforcement","Emergency management reported","Storm chasers reported","Webcam reported","Custom message"};
     private static final String[] IMPACTS = {"Roofs","Siding","Windows","Vehicles","Trees","Power lines","Custom message"};
